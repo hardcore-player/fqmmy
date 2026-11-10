@@ -1,0 +1,11 @@
+{
+  "name": "GunArmy.Platform",
+  "rootNamespace": "GunArmy",
+  "references": [],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true
+}

@@ -1,0 +1,44 @@
+# Unity and IDE generated files
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Bb]uild/
+[Bb]uilds/
+.vs/
+.vscode/*
+!.vscode/extensions.json
+*.csproj
+*.sln
+*.suo
+*.user
+*.log
+TestResults/
+**/GunArmyPlayModeAuditReport.txt
+**/GunArmyPlayModeAudit.png
+
+# Temporary exports and local tooling cache
+tmp/
+.codely-cli/
+__MACOSX/
+Server/**/bin/
+Server/**/obj/
+
+# Secrets and signing material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+credentials*
+
+# Platform build outputs
+*.apk
+*.aab
+*.ipa
+*.wasm
+*.symbols.json

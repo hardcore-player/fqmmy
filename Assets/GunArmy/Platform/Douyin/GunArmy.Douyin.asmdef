@@ -1,0 +1,11 @@
+{
+  "name": "GunArmy.Douyin",
+  "rootNamespace": "GunArmy.Douyin",
+  "references": ["GunArmy.Platform", "com.bytedance.ttsdk.ref", "TTLitJson", "TTWebGL"],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true
+}

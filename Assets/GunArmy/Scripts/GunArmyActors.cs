@@ -1,0 +1,803 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace GunArmy
+{
+    public sealed class GunArmyPlayer : MonoBehaviour
+    {
+        public float MaxHealth { get; private set; } = 100f;
+        public float Health { get; private set; } = 100f;
+        public WeaponData Weapon { get; private set; } = WeaponCatalog.Pistol;
+        public int WeaponLevel { get; private set; } = 1;
+        public Vector2 JoystickInput { get; private set; }
+        public GunArmyCharacter Character => character;
+        public GunArmyFacing Facing => facing;
+        public bool IsAlive => gameObject.activeSelf;
+        public bool IsOnRoad => GunArmyGame.Instance != null && GunArmyGame.Instance.IsOnWorldRoad(transform.position);
+        public float CurrentSpeedMultiplier => IsOnRoad ? RoadSpeedMultiplier : 1f;
+        public float TotalDps
+        {
+            get
+            {
+                if (progressionData == null) return 0f;
+                var total = 0f;
+                foreach (var weapon in WeaponCatalog.All)
+                {
+                    total += GunArmyProgression.GetDps(weapon,
+                        GunArmyProgression.FindOrCreate(progressionData.WeaponCollection, weapon.Type));
+                }
+                return total;
+            }
+        }
+
+        private const float MoveSpeed = 5.2f;
+        public const float RoadSpeedMultiplier = 1.25f;
+        private readonly float[] fireTimers = new float[WeaponCatalog.All.Length];
+        private int joystickFingerId = -1;
+        private Transform gunVisual;
+        private SpriteRenderer bodyRenderer;
+        private Color bodyBaseColor;
+        private GunArmyCharacter character;
+        private GunArmyFacing facing = GunArmyFacing.Front;
+        private GunArmySaveData progressionData;
+
+        public void Initialize()
+        {
+            var body = GunArmyVisuals.CreateBlock(
+                "Player Body",
+                transform.position,
+                new Vector2(0.72f, 0.72f),
+                new Color(0.2f, 0.85f, 1f),
+                10,
+                transform);
+            body.transform.localPosition = Vector3.zero;
+            bodyRenderer = body.GetComponent<SpriteRenderer>();
+            character = GunArmyGame.Instance != null ? GunArmyGame.Instance.SaveData.Character : GunArmyCharacter.Male;
+            bodyBaseColor = GunArmyVisuals.ApplyArtwork(body, GunArmyArt.GetHero(character), 1.28f, Color.white)
+                ? Color.white
+                : new Color(0.2f, 0.85f, 1f);
+            var playerPulse = body.AddComponent<GunArmyVisualPulse>();
+            playerPulse.Configure(0.018f, 5.5f);
+            GunArmyVisuals.EnsureShadow(transform, 0.76f, 0.26f, -0.38f, 8);
+
+            var gun = GunArmyVisuals.CreateBlock(
+                "Gun",
+                transform.position,
+                new Vector2(0.72f, 0.16f),
+                Weapon.Color,
+                11,
+                transform);
+            gun.transform.localPosition = new Vector3(0.5f, 0f, 0f);
+            gunVisual = gun.transform;
+            ApplyWeaponArtwork();
+            gun.SetActive(false);
+        }
+
+        public void ApplyPermanentUpgrades(GunArmySaveData saveData)
+        {
+            progressionData = saveData;
+            MaxHealth = 100f;
+            Health = MaxHealth;
+            var pistolProgress = GunArmyProgression.FindOrCreate(saveData.WeaponCollection, WeaponType.Pistol);
+            Weapon = WeaponCatalog.Pistol;
+            WeaponLevel = pistolProgress.Level;
+        }
+
+        public void SetCharacter(GunArmyCharacter character)
+        {
+            this.character = character;
+            facing = GunArmyFacing.Front;
+            if (bodyRenderer != null)
+            {
+                GunArmyVisuals.ApplyArtwork(bodyRenderer.gameObject, GunArmyArt.GetHero(character), 1.28f, Color.white);
+                bodyBaseColor = Color.white;
+            }
+        }
+
+        public void Respawn(Vector2 position, float invulnerabilitySeconds)
+        {
+            transform.position = position;
+            Health = MaxHealth;
+            JoystickInput = Vector2.zero;
+            joystickFingerId = -1;
+            if (bodyRenderer != null)
+            {
+                bodyRenderer.color = bodyBaseColor;
+            }
+        }
+
+        public void BeginRespawn()
+        {
+            JoystickInput = Vector2.zero;
+            joystickFingerId = -1;
+        }
+
+        private void Update()
+        {
+            if (GunArmyGame.Instance == null || GunArmyGame.Instance.IsPaused)
+            {
+                return;
+            }
+
+            Move();
+        }
+
+        private void Move()
+        {
+            var input = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
+            UpdateTouchInput();
+            if (JoystickInput.sqrMagnitude > input.sqrMagnitude)
+            {
+                input = JoystickInput;
+            }
+
+            input = Vector2.ClampMagnitude(input, 1f);
+            UpdateFacing(input);
+            var next = (Vector2)transform.position + input * (MoveSpeed * CurrentSpeedMultiplier * Time.deltaTime);
+            next.x = Mathf.Clamp(next.x, -GunArmyGame.WorldHalfWidth, GunArmyGame.WorldHalfWidth);
+            next.y = Mathf.Clamp(next.y, -GunArmyGame.WorldHalfHeight,
+                GunArmyGame.GetEnemyMaximumY());
+            transform.position = next;
+        }
+
+        private void UpdateFacing(Vector2 direction)
+        {
+            if (direction.sqrMagnitude < 0.01f || bodyRenderer == null)
+            {
+                return;
+            }
+
+            var nextFacing = Mathf.Abs(direction.x) > Mathf.Abs(direction.y)
+                ? direction.x >= 0f ? GunArmyFacing.Right : GunArmyFacing.Left
+                : direction.y >= 0f ? GunArmyFacing.Back : GunArmyFacing.Front;
+            if (nextFacing == facing)
+            {
+                return;
+            }
+            facing = nextFacing;
+            bodyRenderer.sprite = GunArmyArt.GetHero(character, facing);
+            bodyRenderer.flipX = false;
+        }
+
+        private void UpdateTouchInput()
+        {
+            if (Input.touchCount <= 0)
+            {
+                joystickFingerId = -1;
+                JoystickInput = Vector2.zero;
+                return;
+            }
+
+            Touch? joystickTouch = null;
+            for (var index = 0; index < Input.touchCount; index++)
+            {
+                var touch = Input.GetTouch(index);
+                if (touch.fingerId == joystickFingerId)
+                {
+                    joystickTouch = touch;
+                    break;
+                }
+
+                var joystickRadius = GetJoystickRadius() * 1.65f;
+                if (joystickFingerId < 0 && touch.phase == TouchPhase.Began &&
+                    (touch.position - GetJoystickCenter()).sqrMagnitude <= joystickRadius * joystickRadius)
+                {
+                    joystickFingerId = touch.fingerId;
+                    joystickTouch = touch;
+                    break;
+                }
+            }
+
+            if (!joystickTouch.HasValue || joystickTouch.Value.phase == TouchPhase.Ended ||
+                joystickTouch.Value.phase == TouchPhase.Canceled)
+            {
+                joystickFingerId = -1;
+                JoystickInput = Vector2.zero;
+                return;
+            }
+
+            JoystickInput = Vector2.ClampMagnitude(
+                (joystickTouch.Value.position - GetJoystickCenter()) / GetJoystickRadius(),
+                1f);
+        }
+
+        public static Vector2 GetJoystickCenter()
+        {
+            var safeArea = Screen.safeArea;
+            return new Vector2(
+                safeArea.x + safeArea.width * 0.5f,
+                safeArea.y + safeArea.height * 0.18f);
+        }
+
+        public static float GetJoystickRadius()
+        {
+            return Mathf.Clamp(Mathf.Min(Screen.safeArea.width, Screen.safeArea.height) * 0.11f, 58f, 115f);
+        }
+
+        private void AimAndShoot()
+        {
+            var target = GunArmyEnemy.FindNearest(transform.position);
+            if (target == null)
+            {
+                return;
+            }
+
+            var direction = ((Vector2)target.transform.position - (Vector2)transform.position).normalized;
+            if (direction.sqrMagnitude > 0.001f)
+            {
+                var nextFacing = Mathf.Abs(direction.x) > Mathf.Abs(direction.y)
+                    ? direction.x >= 0f ? GunArmyFacing.Right : GunArmyFacing.Left
+                    : direction.y >= 0f ? GunArmyFacing.Back : GunArmyFacing.Front;
+                if (nextFacing != facing)
+                {
+                    facing = nextFacing;
+                    bodyRenderer.sprite = GunArmyArt.GetHero(character, facing);
+                }
+                bodyRenderer.flipX = false;
+                gunVisual.right = direction;
+                gunVisual.localPosition = direction * 0.5f;
+            }
+
+            if (progressionData == null)
+            {
+                return;
+            }
+
+            var fired = false;
+            for (var weaponIndex = 0; weaponIndex < WeaponCatalog.All.Length; weaponIndex++)
+            {
+                var weapon = WeaponCatalog.All[weaponIndex];
+                var progress = GunArmyProgression.FindOrCreate(progressionData.WeaponCollection, weapon.Type);
+                if (!progress.Unlocked)
+                {
+                    continue;
+                }
+
+                fireTimers[weaponIndex] -= Time.deltaTime;
+                if (fireTimers[weaponIndex] > 0f)
+                {
+                    continue;
+                }
+
+                fireTimers[weaponIndex] = weapon.FireInterval;
+                FireWeapon(weapon, progress, direction);
+                fired = true;
+            }
+            if (fired)
+            {
+                GunArmyGame.Instance.Feedback.PlayWeaponShot(Weapon, 0.58f);
+            }
+        }
+
+        private void FireWeapon(WeaponData weapon, WeaponProgressData progress, Vector2 direction)
+        {
+            var levelMultiplier = Mathf.Pow(2f, Mathf.Max(0, progress.Level - 1)) *
+                GunArmyProgression.QualityMultiplier(progress.Quality);
+            var projectileCount = weapon.ProjectileCount;
+            var startAngle = projectileCount > 1 ? -weapon.SpreadAngle * 0.5f : 0f;
+            var angleStep = projectileCount > 1
+                ? weapon.SpreadAngle / (projectileCount - 1)
+                : 0f;
+
+            for (var index = 0; index < projectileCount; index++)
+            {
+                var shotDirection = Quaternion.Euler(0f, 0f, startAngle + angleStep * index) * direction;
+                GunArmyBullet.Spawn(
+                    (Vector2)transform.position + (Vector2)shotDirection * 0.62f,
+                    shotDirection,
+                    weapon,
+                    levelMultiplier,
+                    progress.Quality);
+            }
+            GunArmyMuzzleFlash.Spawn(
+                (Vector2)transform.position + direction * 0.88f,
+                direction,
+                weapon.Color);
+        }
+
+        public void Equip(WeaponData weapon, WeaponQuality quality = WeaponQuality.Normal)
+        {
+            var progress = GunArmyProgression.FindOrCreate(progressionData.WeaponCollection, weapon.Type);
+            GunArmyProgression.ApplyDuplicate(progress, quality);
+            Weapon = weapon;
+            WeaponLevel = progress.Level;
+            fireTimers[(int)weapon.Type] = 0f;
+            ApplyWeaponArtwork();
+        }
+
+        private void ApplyWeaponArtwork()
+        {
+            if (!GunArmyVisuals.ApplyArtwork(gunVisual.gameObject, GunArmyArt.GetWeapon(Weapon.Type), 0.78f, Color.white))
+            {
+                GunArmyVisuals.SetColor(gunVisual.gameObject, Weapon.Color);
+            }
+        }
+
+        public void TakeDamage(float damage)
+        {
+            // 当前玩法中角色仅用于自由移动和视觉表现，不参与受击判定。
+        }
+    }
+
+    public enum EnemyType
+    {
+        Grunt,
+        Runner,
+        Tank,
+        Shooter,
+        Splitter,
+        Elite,
+        Boss,
+        ZombieG1
+    }
+
+    public sealed class GunArmyEnemy : MonoBehaviour
+    {
+        public static readonly List<GunArmyEnemy> Active = new List<GunArmyEnemy>();
+        public const float GlobalMoveSpeedMultiplier = 0.6f;
+
+        public EnemyType Type { get; private set; }
+        public bool IsElite => Type == EnemyType.Elite;
+        public bool IsBoss => Type == EnemyType.Boss;
+        public float MaxHealth { get; private set; }
+        public float Health { get; private set; }
+        public float HitRadius { get; private set; }
+        public float MoveSpeed => moveSpeed;
+        public GunArmyEnemyBalanceClass BalanceClass { get; private set; }
+        public int CoinReward { get; private set; }
+        public GunArmyEnemyTheme Theme { get; private set; }
+
+        private float moveSpeed;
+        private float baseMoveSpeed;
+        private float flashTimer;
+        private Color baseColor;
+        private Color renderColor;
+        private SpriteRenderer bodyRenderer;
+        private GunArmySpineEnemyView spineView;
+        private GunArmyVisualPulse visualPulse;
+        private GameObject healthBarRoot;
+        private Transform healthBarFill;
+        private float healthBarWidth;
+        private float healthBarDisplayTimer;
+        private bool isDying;
+        public static GunArmyEnemy Spawn(
+            Vector2 position,
+            EnemyType type,
+            float difficultyMultiplier = 1f,
+            float maximumHealthOverride = -1f,
+            GunArmyEnemyBalanceClass balanceClass = GunArmyEnemyBalanceClass.Normal,
+            int coinReward = -1,
+            GunArmyEnemyTheme? themeOverride = null,
+            int variantSeed = int.MinValue)
+        {
+            GetArchetype(type, out var displayName, out var size, out var color,
+                out var baseHealth, out var baseSpeed);
+            // Keep gameplay balance unchanged while scaling the enemy presentation uniformly.
+            var displaySize = size * 1.5f;
+            var enemyObject = GunArmyPool.SpawnBlock(
+                "Enemy_" + type,
+                displayName,
+                position,
+                new Vector2(displaySize, displaySize),
+                color,
+                5,
+                GunArmyGame.Instance.transform);
+            var enemy = enemyObject.GetComponent<GunArmyEnemy>();
+            if (enemy == null)
+            {
+                enemy = enemyObject.AddComponent<GunArmyEnemy>();
+            }
+
+            enemy.Type = type;
+            enemy.BalanceClass = balanceClass;
+            var game = GunArmyGame.Instance;
+            enemy.Theme = themeOverride ?? (game != null
+                ? GunArmyArt.GetEnemyTheme(game.CurrentWave)
+                : GunArmyEnemyTheme.Skeleton);
+            enemy.CoinReward = coinReward >= 0
+                ? coinReward
+                : type == EnemyType.Boss ? 40 : type == EnemyType.Elite ? 15 : type == EnemyType.Tank ? 7 : 4;
+            enemy.MaxHealth = maximumHealthOverride > 0f
+                ? maximumHealthOverride
+                : baseHealth * difficultyMultiplier;
+            enemy.Health = enemy.MaxHealth;
+            enemy.baseMoveSpeed = balanceClass == GunArmyEnemyBalanceClass.Weight
+                ? 2.05f * 0.65f
+                : baseSpeed * Mathf.Lerp(1f, 1.18f, difficultyMultiplier - 1f);
+            enemy.moveSpeed = enemy.baseMoveSpeed * GlobalMoveSpeedMultiplier;
+            enemy.HitRadius = displaySize * 0.52f;
+            enemyObject.transform.position = GunArmyGame.ClampEnemyToRoad(position, enemy.HitRadius);
+            enemy.flashTimer = 0f;
+            enemy.baseColor = color;
+            enemy.isDying = false;
+            enemy.bodyRenderer = enemyObject.GetComponent<SpriteRenderer>();
+            var spineResourceName = string.Empty;
+            var isBoss2 = balanceClass == GunArmyEnemyBalanceClass.Boss2;
+            var isBoss = type == EnemyType.Boss;
+            var themedArtwork = GunArmyArt.GetThemedEnemy(
+                enemy.Theme, isBoss, isBoss2,
+                variantSeed == int.MinValue ? enemyObject.GetInstanceID() : variantSeed,
+                out spineResourceName);
+            var spineReady = false;
+            if (!string.IsNullOrEmpty(spineResourceName))
+            {
+                if (enemy.spineView == null)
+                {
+                    enemy.spineView = enemyObject.GetComponent<GunArmySpineEnemyView>();
+                    if (enemy.spineView == null)
+                    {
+                        enemy.spineView = enemyObject.AddComponent<GunArmySpineEnemyView>();
+                    }
+                }
+                // A pooled enemy may still hold the previous theme's Spine child. Hide it
+                // before configuring the requested art so a failed load can never expose it.
+                enemy.spineView.Deactivate();
+                spineReady = enemy.spineView.Configure(spineResourceName, displaySize * 1.65f, 5);
+                var fallbackSpine = GunArmyArt.GetFallbackEnemySpine(enemy.Theme, isBoss);
+                if (!spineReady && !string.IsNullOrEmpty(fallbackSpine) &&
+                    spineResourceName != fallbackSpine)
+                {
+                    spineReady = enemy.spineView.Configure(fallbackSpine, displaySize * 1.65f, 5);
+                }
+            }
+            else if (enemy.spineView != null)
+            {
+                enemy.spineView.Deactivate();
+            }
+
+            enemy.bodyRenderer.enabled = !spineReady;
+            if (spineReady)
+            {
+                enemy.renderColor = Color.white;
+                enemy.bodyRenderer.sprite = null;
+            }
+            else
+            {
+                var artTint = Color.white;
+                var deliveredArtworkReady = themedArtwork != null && GunArmyVisuals.ApplyArtwork(
+                    enemyObject, themedArtwork, displaySize * 1.25f, artTint);
+                enemy.renderColor = deliveredArtworkReady ? artTint : Color.clear;
+                enemy.bodyRenderer.enabled = deliveredArtworkReady;
+                enemy.bodyRenderer.color = enemy.renderColor;
+            }
+            enemy.ConfigureHealthBar(displaySize);
+            enemy.visualPulse = enemyObject.GetComponent<GunArmyVisualPulse>();
+            if (enemy.visualPulse == null)
+            {
+                enemy.visualPulse = enemyObject.AddComponent<GunArmyVisualPulse>();
+            }
+            enemy.visualPulse.Configure(0.035f, 5f);
+            GunArmyVisuals.EnsureShadow(enemyObject.transform, displaySize * 0.88f, displaySize * 0.3f, -displaySize * 0.43f, 4);
+            Active.Add(enemy);
+            return enemy;
+        }
+
+        private void ConfigureHealthBar(float size)
+        {
+            if (healthBarRoot == null)
+            {
+                healthBarRoot = new GameObject("Enemy Health Bar");
+                healthBarRoot.transform.SetParent(transform, false);
+                var backgroundObject = GunArmyVisuals.CreateBlock("Enemy Health Background", transform.position,
+                    Vector2.one, new Color(0.035f, 0.04f, 0.055f, 0.92f), 9, healthBarRoot.transform);
+                backgroundObject.transform.localPosition = Vector3.zero;
+                var fill = GunArmyVisuals.CreateBlock("Enemy Health Fill", transform.position,
+                    Vector2.one, Color.white, 10, healthBarRoot.transform);
+                fill.transform.localPosition = Vector3.zero;
+                healthBarFill = fill.transform;
+            }
+
+            var scale = transform.lossyScale;
+            var safeX = Mathf.Max(0.001f, Mathf.Abs(scale.x));
+            var safeY = Mathf.Max(0.001f, Mathf.Abs(scale.y));
+            healthBarWidth = Mathf.Max(0.72f, size * 1.08f);
+            healthBarRoot.transform.localPosition = new Vector3(0f, size * 1.02f / safeY, 0f);
+            healthBarRoot.transform.localScale = new Vector3(1f / safeX, 1f / safeY, 1f);
+            var backgroundTransform = healthBarRoot.transform.Find("Enemy Health Background");
+            backgroundTransform.localScale = new Vector3(healthBarWidth + 0.08f, 0.16f, 1f);
+            healthBarDisplayTimer = 0f;
+            healthBarRoot.SetActive(false);
+            UpdateHealthBarVisual();
+        }
+
+        private void UpdateHealthBarVisual()
+        {
+            if (healthBarRoot == null || healthBarFill == null)
+            {
+                return;
+            }
+
+            var ratio = MaxHealth <= 0f ? 0f : Mathf.Clamp01(Health / MaxHealth);
+            var fillWidth = healthBarWidth * ratio;
+            healthBarFill.localScale = new Vector3(fillWidth, 0.09f, 1f);
+            healthBarFill.localPosition = new Vector3((fillWidth - healthBarWidth) * 0.5f, 0f, 0f);
+            healthBarFill.GetComponent<SpriteRenderer>().color =
+                Color.Lerp(new Color(1f, 0.2f, 0.12f), new Color(0.2f, 0.92f, 0.42f), ratio);
+        }
+
+        internal static void GetArchetype(
+            EnemyType type,
+            out string displayName,
+            out float size,
+            out Color color,
+            out float health,
+            out float speed)
+        {
+            displayName = type.ToString();
+            switch (type)
+            {
+                case EnemyType.Runner:
+                    size = 0.54f; color = new Color(1f, 0.55f, 0.12f); health = 22f; speed = 3.25f; break;
+                case EnemyType.Tank:
+                    size = 1.02f; color = new Color(0.3f, 0.48f, 0.58f); health = 108f; speed = 1.05f; break;
+                case EnemyType.Shooter:
+                    size = 0.7f; color = new Color(0.25f, 0.9f, 0.42f); health = 46f; speed = 1.45f; break;
+                case EnemyType.Splitter:
+                    size = 0.82f; color = new Color(1f, 0.28f, 0.62f); health = 58f; speed = 1.68f; break;
+                case EnemyType.ZombieG1:
+                    displayName = "Zombie G1"; size = 0.72f; color = Color.white; health = 36f; speed = 2.05f; break;
+                case EnemyType.Elite:
+                    size = 1.15f; color = new Color(0.75f, 0.2f, 1f); health = 145f; speed = 1.55f; break;
+                case EnemyType.Boss:
+                    displayName = "Boss"; size = 1.8f; color = new Color(0.75f, 0.06f, 0.12f); health = 1650f; speed = 1.28f; break;
+                default:
+                    displayName = "Grunt"; size = 0.72f; color = new Color(1f, 0.25f, 0.22f); health = 36f; speed = 2.05f; break;
+            }
+        }
+
+        private void Update()
+        {
+            if (isDying || GunArmyGame.Instance == null || GunArmyGame.Instance.IsPaused)
+            {
+                return;
+            }
+
+            UpdateHitFeedback();
+            if (healthBarDisplayTimer > 0f)
+            {
+                healthBarDisplayTimer -= Time.deltaTime;
+                if (healthBarDisplayTimer <= 0f && healthBarRoot != null)
+                {
+                    healthBarRoot.SetActive(false);
+                }
+            }
+            var game = GunArmyGame.Instance;
+            var delta = game.BasePosition - (Vector2)transform.position;
+            if (Mathf.Abs(delta.x) > 0.05f)
+            {
+                if (spineView != null && spineView.IsReady)
+                {
+                    spineView.SetFacing(delta.x);
+                }
+                else
+                {
+                    bodyRenderer.flipX = delta.x < 0f;
+                }
+            }
+            if (game.HasEnemyCrossedWarningLine(this))
+            {
+                game.OnEnemyReachedBase(this);
+                return;
+            }
+            MoveWithinArena(delta.normalized * moveSpeed);
+        }
+
+        private void MoveWithinArena(Vector2 velocity)
+        {
+            var next = (Vector2)transform.position + velocity * Time.deltaTime;
+            next = GunArmyGame.ClampEnemyToRoad(next, HitRadius);
+            var game = GunArmyGame.Instance;
+            var minimumY = game != null
+                ? game.BasePosition.y + GunArmyGame.BaseWarningLineOffset + HitRadius
+                : -GunArmyGame.WorldHalfHeight;
+            next.y = Mathf.Clamp(next.y, minimumY, GunArmyGame.WorldHalfHeight);
+            transform.position = next;
+        }
+
+        private void UpdateHitFeedback()
+        {
+            if (flashTimer <= 0f)
+            {
+                return;
+            }
+
+            flashTimer -= Time.deltaTime;
+            if (spineView == null || !spineView.IsReady)
+            {
+                bodyRenderer.color = flashTimer > 0f ? new Color(1f, 0.28f, 0.28f) : renderColor;
+            }
+        }
+
+        public void TakeDamage(float damage, Vector2 hitDirection)
+        {
+            if (isDying)
+            {
+                return;
+            }
+
+            Health -= damage;
+            if (healthBarRoot != null)
+            {
+                healthBarDisplayTimer = 1.5f;
+                healthBarRoot.SetActive(true);
+                UpdateHealthBarVisual();
+            }
+            flashTimer = 0.1f;
+            if (spineView != null && spineView.IsReady)
+            {
+                spineView.PlayHurt();
+            }
+            else
+            {
+                bodyRenderer.color = new Color(1f, 0.28f, 0.28f);
+            }
+            GunArmyDamageText.Spawn(transform.position, damage, damage >= 40f);
+            GunArmyGame.Instance.Feedback.Play(GunArmySound.Hit, 0.28f);
+            GunArmyGame.Instance.Feedback.Burst(transform.position, baseColor, damage >= 40f ? 7 : 3, 0.1f);
+            if (Health <= 0f)
+            {
+                isDying = true;
+                Health = 0f;
+                Active.Remove(this);
+                if (healthBarRoot != null)
+                {
+                    healthBarRoot.SetActive(false);
+                }
+                if (spineView == null || !spineView.IsReady)
+                {
+                    GunArmyDeathEcho.Spawn(bodyRenderer);
+                }
+                GunArmyGame.Instance.OnEnemyDefeated(this);
+                GunArmyGame.Instance.Feedback.Play(GunArmySound.EnemyDown, 0.42f);
+                GunArmyGame.Instance.Feedback.Burst(transform.position, baseColor, 12, 0.14f);
+                GunArmyGame.Instance.ShakeCamera(0.09f, 0.08f);
+                if (spineView != null && spineView.IsReady)
+                {
+                    spineView.PlayDeath(() => GunArmyPool.Despawn(gameObject));
+                }
+                else
+                {
+                    GunArmyPool.Despawn(gameObject);
+                }
+            }
+        }
+
+        private void OnDisable()
+        {
+            Active.Remove(this);
+        }
+
+        public static GunArmyEnemy FindNearest(Vector2 point)
+        {
+            GunArmyEnemy nearest = null;
+            var nearestDistance = float.MaxValue;
+            for (var index = Active.Count - 1; index >= 0; index--)
+            {
+                var enemy = Active[index];
+                if (enemy == null)
+                {
+                    Active.RemoveAt(index);
+                    continue;
+                }
+
+                var sqrDistance = ((Vector2)enemy.transform.position - point).sqrMagnitude;
+                if (sqrDistance < nearestDistance)
+                {
+                    nearestDistance = sqrDistance;
+                    nearest = enemy;
+                }
+            }
+
+            return nearest;
+        }
+
+        public static GunArmyEnemy FindClosestToBase(Vector2 basePosition)
+        {
+            GunArmyEnemy closest = null;
+            var closestBaseDistance = float.MaxValue;
+            for (var index = Active.Count - 1; index >= 0; index--)
+            {
+                var enemy = Active[index];
+                if (enemy == null)
+                {
+                    Active.RemoveAt(index);
+                    continue;
+                }
+
+                var baseDistance = ((Vector2)enemy.transform.position - basePosition).sqrMagnitude;
+                if (baseDistance < closestBaseDistance)
+                {
+                    closestBaseDistance = baseDistance;
+                    closest = enemy;
+                }
+            }
+
+            return closest;
+        }
+    }
+
+    public sealed class GunArmyBullet : MonoBehaviour
+    {
+        public static readonly List<GunArmyBullet> Active = new List<GunArmyBullet>();
+
+        private readonly HashSet<int> hitEnemyIds = new HashSet<int>();
+        private Vector2 direction;
+        private float speed;
+        private float damage;
+        private float life;
+        private bool piercing;
+
+        public Vector2 Velocity => direction * speed;
+        public WeaponType WeaponType { get; private set; }
+
+        public static void Spawn(Vector2 position, Vector2 direction, WeaponData weapon, float damageMultiplier,
+            WeaponQuality quality)
+        {
+            var bulletObject = GunArmyPool.SpawnBlock(
+                "PlayerBullet",
+                "Bullet",
+                position,
+                new Vector2(0.22f, 0.12f),
+                GunArmyProgression.QualityColor(quality),
+                8,
+                GunArmyGame.Instance.transform);
+            bulletObject.transform.right = direction;
+            var bullet = bulletObject.GetComponent<GunArmyBullet>();
+            if (bullet == null)
+            {
+                bullet = bulletObject.AddComponent<GunArmyBullet>();
+            }
+            bullet.direction = direction.normalized;
+            bullet.speed = weapon.ProjectileSpeed * GunArmyGame.ProjectileSpeedMultiplier;
+            bullet.damage = weapon.Damage * damageMultiplier;
+            bullet.life = 2.2f;
+            bullet.piercing = weapon.Trait == WeaponTrait.Piercing;
+            bullet.WeaponType = weapon.Type;
+            bullet.hitEnemyIds.Clear();
+            if (!Active.Contains(bullet)) Active.Add(bullet);
+        }
+
+        private void OnDisable()
+        {
+            Active.Remove(this);
+        }
+
+        private void Update()
+        {
+            transform.position += (Vector3)(direction * (speed * Time.deltaTime));
+            life -= Time.deltaTime;
+
+            for (var index = GunArmyEnemy.Active.Count - 1; index >= 0; index--)
+            {
+                var enemy = GunArmyEnemy.Active[index];
+                if (enemy == null)
+                {
+                    continue;
+                }
+
+                var enemyId = enemy.GetInstanceID();
+                if (hitEnemyIds.Contains(enemyId))
+                {
+                    continue;
+                }
+
+                var hitDistance = enemy.HitRadius + 0.13f;
+                if (((Vector2)enemy.transform.position - (Vector2)transform.position).sqrMagnitude <= hitDistance * hitDistance)
+                {
+                    hitEnemyIds.Add(enemyId);
+                    enemy.TakeDamage(damage, direction);
+                    if (!piercing)
+                    {
+                        GunArmyPool.Despawn(gameObject);
+                        return;
+                    }
+                }
+            }
+
+            if (life <= 0f)
+            {
+                GunArmyPool.Despawn(gameObject);
+            }
+        }
+    }
+}

@@ -1,0 +1,48 @@
+
+g1_bc_1.png
+size: 794,390
+format: RGBA8888
+filter: Nearest,Nearest
+repeat: none
+arm_L
+  rotate: true
+  xy: 405, 4
+  size: 154, 166
+  orig: 156, 168
+  offset: 1, 1
+  index: -1
+arm_R
+  rotate: false
+  xy: 648, 219
+  size: 144, 169
+  orig: 146, 171
+  offset: 1, 1
+  index: -1
+body
+  rotate: false
+  xy: 405, 160
+  size: 241, 228
+  orig: 243, 230
+  offset: 1, 1
+  index: -1
+head
+  rotate: false
+  xy: 2, 2
+  size: 401, 386
+  orig: 403, 388
+  offset: 1, 1
+  index: -1
+leg_L
+  rotate: false
+  xy: 573, 2
+  size: 104, 156
+  orig: 106, 158
+  offset: 1, 1
+  index: -1
+leg_R
+  rotate: false
+  xy: 679, 59
+  size: 107, 158
+  orig: 109, 160
+  offset: 1, 1
+  index: -1

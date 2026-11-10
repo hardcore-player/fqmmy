@@ -1,0 +1,23 @@
+{
+    "appid": "tt9585e3380bfe2c9307",
+    "projectname": "GunArmy",
+    "unity": {
+        "build": {
+            "webgl": "D:\\unity3d\\GunArmy\\Builds\\Douyin\\webgl_package-20260930_100842.zip",
+            "native": {
+                "il2cpp": "",
+                "apk": "",
+                "fullApk": ""
+            },
+            "instantGame": ""
+        },
+        "publishType": "2",
+        "starkSdkVersion": "Without StarkSDK",
+        "unityToolsVersion": "",
+        "unityEngineVersion": "2022.3.62t14",
+        "arch": ""
+    },
+    "setting": {
+        "urlCheck": true
+    }
+}
