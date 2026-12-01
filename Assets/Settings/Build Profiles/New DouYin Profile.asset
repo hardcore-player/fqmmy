@@ -51,7 +51,7 @@ MonoBehaviour:
         m_HostName: DouYin
         m_Editor:
           rid: 2413547183035383812
-        appId: tt9585e3380bfe2c9307
+        appId: ttba28cc952451cd4507
         wasmMemorySize: 128
         urlCacheList: []
         dontCacheFileNames: []

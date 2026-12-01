@@ -99,7 +99,8 @@ namespace GunArmy
             if (string.IsNullOrEmpty(webSocketUrl) || !webSocketUrl.StartsWith("wss://", StringComparison.OrdinalIgnoreCase))
             {
                 State = GunArmyNetworkState.Offline;
-                Debug.LogWarning("GunArmy network: configure a WSS URL in GunArmyDouyinNetworkConfig before MiniGame testing.");
+                if (!string.IsNullOrWhiteSpace(webSocketUrl))
+                    Debug.LogWarning("GunArmy network: configured URL must use wss://; continuing offline.");
             }
             else
             {
@@ -260,15 +261,19 @@ namespace GunArmy
         }
 
 #if UNITY_WEBGL && !UNITY_EDITOR && (GUNARMY_DOUYIN || MINIGAME_SUBPLATFORM_DOUYIN)
+        [UnityEngine.Scripting.Preserve]
         public void OnGunArmyWebSocketOpen(string value) =>
             (transport as GunArmyWebSocketClientTransport)?.NotifyOpen();
 
+        [UnityEngine.Scripting.Preserve]
         public void OnGunArmyWebSocketMessage(string json) =>
             (transport as GunArmyWebSocketClientTransport)?.NotifyMessage(json);
 
+        [UnityEngine.Scripting.Preserve]
         public void OnGunArmyWebSocketError(string message) =>
             (transport as GunArmyWebSocketClientTransport)?.NotifyError(message);
 
+        [UnityEngine.Scripting.Preserve]
         public void OnGunArmyWebSocketClose(string reason) =>
             (transport as GunArmyWebSocketClientTransport)?.NotifyClose(reason);
 #endif

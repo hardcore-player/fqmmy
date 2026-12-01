@@ -8,7 +8,7 @@ namespace GunArmy.Douyin
     // Lives in its own assembly: the gameplay assembly never references TTSDK types.
     internal sealed class GunArmyDouyinSdkBridge : IGunArmySdkBridge
     {
-        private const string RewardedVideoAdUnitId = "2j03e6fwmo6mrpbeli";
+        private const string RewardedVideoAdUnitId = "ctjagk2f1oj98j03mh";
 
         private bool initialized;
         private TTRewardedVideoAd rewardedVideoAd;

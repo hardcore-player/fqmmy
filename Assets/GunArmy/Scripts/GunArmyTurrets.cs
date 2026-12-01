@@ -13,12 +13,12 @@ namespace GunArmy
         private SpriteRenderer weaponRenderer;
         private Transform weaponPivot;
         private Sprite idleSprite;
-        private Sprite recoilSprite;
-        private Sprite recoverySprite;
+        private Sprite[] attackSprites;
+        private Vector3 idleLocalPosition;
         private Vector3 weaponVisibleTopSourcePoint;
-        private Vector3 weaponVisibleBottomSourcePoint;
         private bool hasWeaponVisibleBounds;
         private float fireAnimationRemaining;
+        private float fireAnimationRecoil;
 
         public int SlotIndex => placement.SlotIndex;
         public int DefenseSegmentIndex { get; private set; }
@@ -59,15 +59,7 @@ namespace GunArmy
             var visibleCenterX = (minimum.x + maximum.x) * 0.5f;
             if (GunArmyArt.WeaponArtworkFacesLeft(placement.Type)) visibleCenterX = -visibleCenterX;
             var visibleTopSourcePoint = new Vector3(visibleCenterX, maximum.y, 0f);
-            var visibleBottomSourcePoint = new Vector3(visibleCenterX, minimum.y, 0f);
-            var visibleTopOffset = hasVisibleBounds
-                ? weaponObject.transform.localPosition.y +
-                    visibleTopSourcePoint.y * weaponObject.transform.localScale.y
-                : 0f;
-            weaponPivotObject.transform.localPosition = new Vector3(
-                0f,
-                GunArmyGame.DefenseSegmentGridTopOffset - visibleTopOffset,
-                0f);
+            weaponPivotObject.transform.localPosition = Vector3.zero;
 
             var turret = root.AddComponent<GunArmyTurret>();
             turret.placement = placement;
@@ -77,12 +69,15 @@ namespace GunArmy
             turret.weaponRenderer = weaponObject.GetComponent<SpriteRenderer>();
             turret.weaponPivot = weaponPivotObject.transform;
             turret.idleSprite = turret.weaponRenderer.sprite;
-            turret.recoilSprite = GunArmyArt.GetWeaponFrame(placement.Type, 1);
-            turret.recoverySprite = GunArmyArt.GetWeaponFrame(placement.Type, 2);
+            var frameCount = GunArmyArtifactArt.AttackFrameCounts[GunArmyArtifactArt.CatalogIndex(placement.Type)];
+            turret.attackSprites = new Sprite[frameCount];
+            for (var frame = 0; frame < frameCount; frame++)
+                turret.attackSprites[frame] = GunArmyArtifactArt.WeaponFrame(placement.Type, frame);
+            turret.idleLocalPosition = turret.weaponRenderer.transform.localPosition;
             turret.weaponVisibleTopSourcePoint = visibleTopSourcePoint;
-            turret.weaponVisibleBottomSourcePoint = visibleBottomSourcePoint;
             turret.hasWeaponVisibleBounds = hasVisibleBounds;
             turret.fireTimer = Random.Range(0f, turret.FireInterval);
+            GunArmyWeaponEffect.AttachWorld(turret.weaponRenderer, placement.Type);
             return turret;
         }
 
@@ -105,6 +100,7 @@ namespace GunArmy
             var target = GunArmyEnemy.FindClosestToBase(game.BasePosition);
             if (target == null)
             {
+                AlignWeaponArtwork();
                 return;
             }
             var delta = (Vector2)target.transform.position - (Vector2)transform.position;
@@ -114,8 +110,9 @@ namespace GunArmy
             weaponRenderer.flipY = delta.x < 0f;
             weaponRenderer.transform.localRotation = Quaternion.Euler(0f, 0f,
                 GunArmyArt.WeaponArtworkAimCorrection(weapon.Type, delta.x < 0f));
+            AlignWeaponArtwork();
             fireTimer -= Time.deltaTime;
-            if (fireTimer > 0f)
+            if (fireTimer > 0.00001f || fireAnimationRemaining > 0.00001f)
             {
                 return;
             }
@@ -123,17 +120,9 @@ namespace GunArmy
             fireTimer = FireInterval;
             var progress = GunArmyProgression.FindOrCreate(saveData.WeaponCollection, placement.Type);
             var multiplier = DamageMultiplier(progress);
-            var muzzlePosition = GetWeaponTopCenterWorldPosition();
-            for (var index = 0; index < weapon.ProjectileCount; index++)
-            {
-                var offset = weapon.ProjectileCount <= 1 ? 0f :
-                    Mathf.Lerp(-weapon.SpreadAngle * 0.5f, weapon.SpreadAngle * 0.5f,
-                        index / (float)(weapon.ProjectileCount - 1));
-                var direction = (Vector2)(Quaternion.Euler(0f, 0f, offset) * (Vector3)delta.normalized);
-                GunArmyBullet.Spawn(muzzlePosition, direction, weapon, multiplier,
-                    placement.Quality);
-            }
             BeginFireAnimation();
+            var muzzlePosition = GetWeaponTopCenterWorldPosition();
+            GunArmyBullet.Spawn(muzzlePosition, delta.normalized, weapon, multiplier, placement.Quality);
             game.Feedback.PlayWeaponShot(weapon, 0.58f);
         }
 
@@ -144,30 +133,44 @@ namespace GunArmy
                 return weaponPivot != null ? weaponPivot.position : transform.position;
             }
 
-            var sourcePoint = weaponRenderer.flipY
-                ? weaponVisibleBottomSourcePoint
-                : weaponVisibleTopSourcePoint;
+            var sourcePoint = weaponVisibleTopSourcePoint;
+            if (weaponRenderer.flipY) sourcePoint.y = -sourcePoint.y;
             return weaponRenderer.transform.TransformPoint(sourcePoint);
+        }
+
+        private void AlignWeaponArtwork()
+        {
+            // The visible center must rotate and reflect with the pixels, otherwise
+            // transparent canvas margins make the weapon orbit outside its cell.
+            var offset = idleLocalPosition;
+            if (weaponRenderer.flipY) offset.y = -offset.y;
+            weaponRenderer.transform.localPosition = weaponRenderer.transform.localRotation * offset +
+                Vector3.down * fireAnimationRecoil;
         }
 
         private void BeginFireAnimation()
         {
-            if (fireAnimationRemaining > 0f || recoilSprite == null)
-                return;
-            fireAnimationRemaining = 0.2f;
-            ShowWeaponFrame(1);
+            fireAnimationRemaining = AttackAnimationDuration;
+            ShowWeaponFrame(0);
         }
 
         private void AdvanceFireAnimation(float deltaTime)
         {
             if (fireAnimationRemaining <= 0f) return;
             fireAnimationRemaining -= deltaTime;
-            ShowWeaponFrame(fireAnimationRemaining > 0.1f ? 1 : fireAnimationRemaining > 0f ? 2 : 0);
+            var elapsed = AttackAnimationDuration - Mathf.Max(0f, fireAnimationRemaining);
+            ShowWeaponFrame(fireAnimationRemaining > 0f ? Mathf.FloorToInt(elapsed / 0.08f) : 0);
+            // Five delivered artefacts have only still art; use a restrained recoil motion.
+            fireAnimationRecoil = attackSprites.Length == 0 && fireAnimationRemaining > 0f
+                ? Mathf.Sin(elapsed / AttackAnimationDuration * Mathf.PI) * 0.045f : 0f;
         }
+
+        private float AttackAnimationDuration => Mathf.Max(3, attackSprites.Length) * 0.08f;
 
         private void ShowWeaponFrame(int frameIndex)
         {
-            var sprite = frameIndex == 1 ? recoilSprite : frameIndex == 2 ? recoverySprite : idleSprite;
+            var sprite = attackSprites.Length > 0
+                ? attackSprites[Mathf.Clamp(frameIndex, 0, attackSprites.Length - 1)] : idleSprite;
             if (sprite == null) sprite = idleSprite;
             if (sprite == null || weaponRenderer.sprite == sprite) return;
             weaponRenderer.sprite = sprite;

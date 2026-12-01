@@ -110,42 +110,11 @@ namespace GunArmy.Editor
                     GunArmyArt.GetWeaponReference(item.Type) != null);
                 Add(results, "40种枪械与参考图片", catalogValid && referenceCount == 40,
                     $"目录={WeaponCatalog.All.Length}，唯一类型={catalogTypes.Distinct().Count()}，唯一槽位={fixedSlots.Distinct().Count()}，参考图={referenceCount}");
-                var importedAnimationFrames = 0;
-                var animationImportSettingsValid = true;
-                var idleFramesMapped = 0;
-                var frameNames = new[] { "帧01待机", "帧02开火后坐", "帧03回弹恢复" };
-                for (var weaponIndex = 0; weaponIndex < WeaponCatalog.All.Length; weaponIndex++)
-                {
-                    var item = WeaponCatalog.All[weaponIndex];
-                    var folder = $"{weaponIndex + 1:00}{item.DisplayName}";
-                    for (var frameIndex = 0; frameIndex < frameNames.Length; frameIndex++)
-                    {
-                        var path = $"Assets/GunArmy/Resources/GunArmyArt/Weapons/Animations/{folder}/{frameNames[frameIndex]}.png";
-                        var importer = AssetImporter.GetAtPath(path) as TextureImporter;
-                        if (importer == null)
-                        {
-                            animationImportSettingsValid = false;
-                            continue;
-                        }
-                        importedAnimationFrames++;
-                        var textureSettings = new TextureImporterSettings();
-                        importer.ReadTextureSettings(textureSettings);
-                        animationImportSettingsValid &= importer.textureType == TextureImporterType.Sprite &&
-                            importer.spriteImportMode == SpriteImportMode.Single &&
-                            textureSettings.spriteMeshType == SpriteMeshType.Tight &&
-                            Mathf.Approximately(importer.spritePixelsPerUnit, 32f) &&
-                            importer.filterMode == FilterMode.Point &&
-                            importer.textureCompression == TextureImporterCompression.CompressedHQ &&
-                            importer.alphaIsTransparency && !importer.mipmapEnabled;
-                        if (frameIndex == 0 && AssetDatabase.GetAssetPath(GunArmyArt.GetWeaponReference(item.Type)) == path)
-                            idleFramesMapped++;
-                    }
-                }
-                Add(results, "40枪三帧动画资源", importedAnimationFrames == 120 &&
-                    animationImportSettingsValid && idleFramesMapped == 40 &&
-                    GunArmyArt.GetWeaponFrame(WeaponType.Pistol, 1) != null &&
-                    GunArmyArt.GetWeaponFrame(WeaponType.Pistol, 2) != null,
-                    $"已导入={importedAnimationFrames}/120，待机映射={idleFramesMapped}/40，导入设置={animationImportSettingsValid}");
+                var combatPaths = GunArmyArtifactArt.RequiredPaths().Concat(GunArmyWeaponEffectData.RequiredPaths()).ToArray();
+                var combatSpritesValid = combatPaths.Length == 278 && combatPaths.All(path =>
+                    Resources.Load<Sprite>("GunArmyArt/" + path) != null);
+                Add(results, "法器攻击与怪物运动素材", combatSpritesValid,
+                    "40法器静态图、163攻击帧、60怪物运动帧、15攻击特效帧");
                 var deliveryRoot = "Assets/GunArmy/Resources/GunArmyArt/UI/Delivery20260918";
                 var deliveredTextureGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { deliveryRoot });
                 var deliveryImportValid = deliveredTextureGuids.Length == 40;
@@ -156,7 +125,7 @@ namespace GunArmy.Editor
                         importer.spriteImportMode == SpriteImportMode.Single &&
                         Mathf.Approximately(importer.spritePixelsPerUnit, 32f) &&
                         importer.filterMode == FilterMode.Point &&
-                        importer.textureCompression == TextureImporterCompression.CompressedHQ &&
+                        importer.textureCompression == TextureImporterCompression.Uncompressed &&
                         !importer.mipmapEnabled;
                 }
                 Add(results, "9.18界面切件导入", deliveryImportValid &&
@@ -174,7 +143,7 @@ namespace GunArmy.Editor
                         importer.spriteImportMode == SpriteImportMode.Single &&
                         Mathf.Approximately(importer.spritePixelsPerUnit, 32f) &&
                         importer.filterMode == FilterMode.Point &&
-                        importer.textureCompression == TextureImporterCompression.CompressedHQ &&
+                        importer.textureCompression == TextureImporterCompression.Uncompressed &&
                         !importer.mipmapEnabled;
                 }
                 Add(results, "9.21手机界面更新包导入", updatedDeliveryImportValid &&
@@ -188,26 +157,25 @@ namespace GunArmy.Editor
                     Resources.Load<Sprite>("GunArmyArt/UI/MainInterface/button_catalog") != null &&
                     Resources.Load<Sprite>("GunArmyArt/UI/MainInterface/button_open_box") != null &&
                     Resources.Load<Sprite>("GunArmyArt/UI/MainInterface/button_rebirth") != null &&
-                    Resources.Load<Sprite>("GunArmyArt/UI/FinalAdjustments20260927/WaveBanner/frame_direct") != null &&
+                    Resources.Load<Sprite>("GunArmyArt/UI/Update20261117/WaveBanner/panel") != null &&
                     Resources.Load<Sprite>("GunArmyArt/UI/Delivery20260921/UI_Profile/bg_page") != null &&
                     Resources.Load<Sprite>("GunArmyArt/UI/Delivery20260921/UI_Leaderboard/bg_page") != null &&
                     Resources.Load<Sprite>("GunArmyArt/UI/FinalAdjustments20260927/Settings/panel") != null &&
-                    Resources.Load<Sprite>("GunArmyArt/UI/FinalAdjustments20260927/Rebirth/panel") != null &&
+                    Resources.Load<Sprite>("GunArmyArt/1127改/统一弹窗底板-美术交付/panel_bg_vertical_768x1024") != null &&
                     Resources.Load<Sprite>("GunArmyArt/UI/Delivery20260921/UI_OpenChest/card_gold") != null &&
                     Resources.Load<Sprite>("GunArmyArt/UI/HUD/btn_chest") != null,
                     $"PNG={updatedTextureGuids.Length}/49，导入设置={updatedDeliveryImportValid}");
-                var rebirthBackground = FindSceneObject(sceneObjects, "Rebirth Background")?.GetComponent<Image>();
-                var rebirthClose = FindSceneObject(sceneObjects, "Close Rebirth")?.GetComponent<Button>();
-                var rebirthConfirm = FindSceneObject(sceneObjects, "Confirm Rebirth")?.GetComponent<Button>();
-                var rebirthCancel = FindSceneObject(sceneObjects, "Cancel Rebirth")?.GetComponent<Button>();
-                Add(results, "重生弹窗美术接入", rebirthBackground != null &&
-                    rebirthBackground.sprite != null && rebirthBackground.sprite.name == "panel" &&
-                    rebirthClose != null && rebirthConfirm != null && rebirthCancel != null &&
-                    FindSceneObject(sceneObjects, "Rebirth Current Wave")?.GetComponent<Text>() != null &&
-                    FindSceneObject(sceneObjects, "Rebirth Reward")?.GetComponent<Text>() != null &&
-                    FindSceneObject(sceneObjects, "Rebirth Multiplier Before")?.GetComponent<Text>() != null &&
-                    FindSceneObject(sceneObjects, "Rebirth Multiplier")?.GetComponent<Text>() != null,
-                    "重生弹窗使用美术修改底图，动态数值、重生前后倍率与关闭/确认/取消热区已接入");
+                var rebirthCard = FindSceneObject(sceneObjects, "重生底板");
+                Add(results, "重生弹窗美术接入", rebirthCard != null &&
+                    rebirthCard.GetComponent<Image>()?.sprite?.name == "panel_bg_vertical_768x1024" &&
+                    rebirthCard.transform.Find("关闭按钮_65x93")?.GetComponent<Button>() != null &&
+                    rebirthCard.transform.Find("确认重生按钮_250x68")?.GetComponent<Button>() != null &&
+                    rebirthCard.transform.Find("返回按钮_240x77")?.GetComponent<Button>() != null &&
+                    rebirthCard.transform.Find("Current Wave/Label")?.GetComponent<Text>() != null &&
+                    rebirthCard.transform.Find("Reward Coins/Label")?.GetComponent<Text>() != null &&
+                    rebirthCard.transform.Find("Before/Label")?.GetComponent<Text>() != null &&
+                    rebirthCard.transform.Find("After/Label")?.GetComponent<Text>() != null,
+                    "重生弹窗共用底板，动态数值与确认、取消、关闭按钮已接入");
                 Add(results, "自动部署数量", turretCount == Mathf.Min(game.SaveData.Turrets.Count,
                     GunArmyGame.DefenseSegmentCount),
                     $"运行时={turretCount}，已解锁={game.SaveData.Turrets.Count}，部署上限={GunArmyGame.DefenseSegmentCount}");
@@ -224,12 +192,33 @@ namespace GunArmy.Editor
                     .ToDictionary(group => group.Key, group => group.First());
                 var automaticRankingValid = highestDpsTurrets.Length == mountedTurrets.Length &&
                     highestDpsTurrets.Select((item, index) =>
-                        mountedByType.ContainsKey(item.Type) && game.GetDeployedDefenseSegment(item.Type) == index &&
-                        Vector2.Distance(mountedByType[item.Type].transform.position,
-                            GunArmyGame.GetDefenseSegmentPosition(index, game.BasePosition)) < 0.05f)
+                        mountedByType.ContainsKey(item.Type) && game.GetDeployedDefenseSegment(item.Type) == index)
                     .All(item => item);
                 Add(results, "最高秒伤枪械排序", automaticRankingValid,
-                    automaticRankingValid ? "六个防线段按已解锁枪械秒伤从高到低部署" : "部署顺序或防线段坐标不符合秒伤排序");
+                    automaticRankingValid ? "六个防线段按已解锁枪械秒伤从高到低部署" : "部署顺序不符合秒伤排序");
+                var backgroundCanvas = FindSceneObject(sceneObjects, "Battlefield Background Canvas")?.GetComponent<Canvas>();
+                var mainArtwork = FindSceneObject(sceneObjects, "1105 Updated Main Interface")?.GetComponent<Image>();
+                Add(results, "战场底图位于角色下层", backgroundCanvas != null && mainArtwork != null &&
+                    mainArtwork.canvas == backgroundCanvas &&
+                    backgroundCanvas.renderMode == RenderMode.ScreenSpaceCamera &&
+                    backgroundCanvas.worldCamera == Camera.main && backgroundCanvas.sortingOrder < 0,
+                    "主界面底图使用相机Canvas，避免Overlay遮挡怪物、武器与子弹");
+                var informationForeground = FindSceneObject(sceneObjects, "HUD Information Foreground")?.GetComponent<RawImage>();
+                Add(results, "信息栏覆盖战斗对象", informationForeground != null &&
+                    informationForeground.texture != null && !informationForeground.raycastTarget &&
+                    informationForeground.canvas.renderMode == RenderMode.ScreenSpaceOverlay,
+                    "信息栏原图区域在Overlay层显示，怪物与子弹无法遮挡信息栏");
+                var slotsAligned = Camera.main != null && mountedTurrets.Length > 0 && mountedTurrets.All(turret =>
+                {
+                    var slot = FindSceneObject(sceneObjects, "Artifact Slot " + (turret.DefenseSegmentIndex + 1))?.GetComponent<Image>();
+                    if (slot == null || slot.enabled || slot.sprite != null) return false;
+                    var center = RectTransformUtility.WorldToScreenPoint(null,
+                        slot.rectTransform.TransformPoint(slot.rectTransform.rect.center));
+                    var weaponCenter = (Vector2)Camera.main.WorldToScreenPoint(turret.transform.position);
+                    return Vector2.Distance(center, weaponCenter) < 2f;
+                });
+                Add(results, "六格绑定真实战斗武器", slotsAligned,
+                    "部署武器中心与对应格子中心误差小于2像素，禁用统一剑图占位");
                 var calibratedWeaponCount = WeaponCatalog.All.Count(item =>
                     GunArmyArt.TryGetWeaponVisibleBounds(item.Type, GunArmyArt.GetWeapon(item.Type),
                         out _, out _));
@@ -249,44 +238,12 @@ namespace GunArmy.Editor
                 });
                 Add(results, "已放置枪械显示尺寸", mountedWeaponSizeValid && calibratedWeaponCount == 40,
                     $"已放置={mountedTurrets.Length}，透明边界校准={calibratedWeaponCount}/40，统一尺寸={GunArmyTurret.MountedWeaponWorldSize:0.00}");
-                var leftFacingWeaponArtwork = new HashSet<WeaponType>
-                {
-                    WeaponType.RpdRifle,
-                    WeaponType.CombatShotgun,
-                    WeaponType.Minigun,
-                    WeaponType.AtomicBlaster,
-                    WeaponType.M2Browning
-                };
-                var weaponDirectionMapValid = WeaponCatalog.All.Length == 40 &&
-                    WeaponCatalog.All.All(item => GunArmyArt.WeaponArtworkFacesLeft(item.Type) ==
-                        leftFacingWeaponArtwork.Contains(item.Type));
-                Add(results, "Weapon artwork direction normalization", weaponDirectionMapValid,
-                    weaponDirectionMapValid
-                        ? "All 40 weapons checked; left-facing weapons 17/22/33/37/38 are normalized"
-                        : "Weapon artwork direction map is incomplete");
-                var correctedWeaponAngles = new Dictionary<WeaponType, float>
-                {
-                    { WeaponType.Pistol, 95f },
-                    { WeaponType.MachinePistol, 150f },
-                    { WeaponType.SubmachineGun, 160f },
-                    { WeaponType.Rifle, 144f },
-                    { WeaponType.Shotgun, 144f }
-                };
                 var weaponAimCorrectionsValid = WeaponCatalog.All.All(item =>
-                {
-                    var expectedBarrelAngle = correctedWeaponAngles.TryGetValue(item.Type,
-                        out var angle) ? angle : 0f;
-                    return Mathf.Approximately(GunArmyArt.WeaponArtworkBarrelAngle(item.Type),
-                            expectedBarrelAngle) &&
-                        Mathf.Approximately(GunArmyArt.WeaponArtworkAimCorrection(item.Type, false),
-                            -expectedBarrelAngle) &&
-                        Mathf.Approximately(GunArmyArt.WeaponArtworkAimCorrection(item.Type, true),
-                            expectedBarrelAngle);
-                });
-                Add(results, "新枪械瞄准角校正", weaponAimCorrectionsValid,
-                    weaponAimCorrectionsValid
-                        ? "前五把更新枪械按枪管轴线校正；其余枪械偏移为0，左右瞄准补偿一致"
-                        : "枪械贴图偏移配置与瞄准方向补偿不一致");
+                    !GunArmyArt.WeaponArtworkFacesLeft(item.Type) &&
+                    Mathf.Approximately(GunArmyArt.WeaponArtworkAimCorrection(item.Type, false),
+                        -GunArmyArt.WeaponArtworkBarrelAngle(item.Type)));
+                Add(results, "法器瞄准角校正", weaponAimCorrectionsValid,
+                    "攻击序列保持原画布，瞄准补偿与素材方向一致");
                 var mountedWeaponsHaveNoPedestal = Resources.FindObjectsOfTypeAll<GunArmyTurret>()
                     .Where(item => item != null && item.gameObject.scene.IsValid())
                     .All(item => item.transform.Find("Turret Pedestal") == null);
@@ -303,46 +260,9 @@ namespace GunArmy.Editor
                     $"访客基地={visitorBaseCount}，世界={GunArmyGame.WorldHalfWidth * 2f:0}x{GunArmyGame.WorldHalfHeight * 2f:0}");
                 Add(results, "个人角色已移除", game.Player == null && FindSceneObject(sceneObjects, "Player") == null,
                     game.Player == null ? "运行时未创建个人角色" : "仍存在个人角色");
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Skeleton, false, false, 0,
-                    out var skeletonVariant1Spine);
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Skeleton, false, false, 6,
-                    out var skeletonVariant7Spine);
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Skeleton, true, false, 0,
-                    out var skeletonBoss1Spine);
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Skeleton, true, true, 0,
-                    out var skeletonBoss2Spine);
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Zombie, false, false, 1,
-                    out var zombieVariant2Spine);
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Zombie, false, false, 2,
-                    out var zombieVariant3Spine);
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Zombie, false, false, 3,
-                    out var zombieVariant4Spine);
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Element, false, false, 0,
-                    out var elementFallbackSpine);
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Wolf, false, false, 0,
-                    out var wolfVariant1Spine);
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Wolf, true, true, 0,
-                    out var wolfBoss2Spine);
-                GunArmyArt.GetThemedEnemy(GunArmyEnemyTheme.Element, true, true, 0,
-                    out var elementBoss2Spine);
-                var deliveredOnlyEnemyArt = skeletonVariant1Spine == "Skeletons/skeleton_1" &&
-                    skeletonVariant7Spine == "Skeletons/skeleton_7" &&
-                    skeletonBoss1Spine == "Skeletons/skeleton_boss_1" &&
-                    skeletonBoss2Spine == "Skeletons/skeleton_boss_2" &&
-                    zombieVariant2Spine == "g1_bc_3" &&
-                    zombieVariant3Spine == "g1_bc_4" &&
-                    zombieVariant4Spine == "g1_bc_5" &&
-                    elementFallbackSpine == "Element/element_1" &&
-                    wolfVariant1Spine == "Wolf/wolf_1" &&
-                    wolfBoss2Spine == "Wolf/wolf_boss_2" &&
-                    elementBoss2Spine == "Element/element_boss_2" &&
-                    AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(
-                        "Assets/GunArmy/Resources/GunArmyArt/Enemies/grunt.png") == null &&
-                    AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(
-                        "Assets/GunArmy/Resources/GunArmyArt/Enemies/Spine/G1/g1_bc_1.json") == null;
-                Add(results, "怪物仅使用用户交付素材", deliveredOnlyEnemyArt,
-                    $"骷髅={skeletonVariant1Spine}..{skeletonVariant7Spine}/{skeletonBoss1Spine}/{skeletonBoss2Spine}，僵尸={zombieVariant2Spine}/{zombieVariant3Spine}/{zombieVariant4Spine}，元素={elementFallbackSpine}");
-
+                var spiritArtValid = Enumerable.Range(0, 10).All(kind =>
+                    Enumerable.Range(0, 6).All(frame => GunArmyArtifactArt.EnemyFrame(kind, frame) != null));
+                Add(results, "怪物仅使用用户交付素材", spiritArtValid, "10种怪物均使用交付的六帧行动动画");
                 var platformSaveFound = GunArmyPlatformService.TryGetLocalString("GunArmy.Save.v14", out var platformSaveJson);
                 Add(results, "v14存档与首次开箱迁移", game.SaveData.SaveVersion == 14 &&
                     platformSaveFound && !string.IsNullOrEmpty(platformSaveJson) && game.SaveData.FriendPlayerIds != null &&
@@ -382,14 +302,14 @@ namespace GunArmy.Editor
                 Add(results, "离线规则", GunArmyProgression.OfflineIntervalMinutes == 10 &&
                     game.SaveData.PendingOfflineReward == game.PendingOfflineReward,
                     $"间隔={GunArmyProgression.OfflineIntervalMinutes}分钟，待领取={game.PendingOfflineReward}");
-                var offlineDurationValue = FindSceneObject(sceneObjects, "Offline Duration Value")?.GetComponent<Text>();
                 var offlineCoinsValue = FindSceneObject(sceneObjects, "Offline Coins Value")?.GetComponent<Text>();
-                Add(results, "离线收益动态文字分行对齐", offlineDurationValue != null && offlineCoinsValue != null &&
-                    offlineDurationValue.rectTransform.anchorMin.x >= 0.4f &&
+                var offlineArtwork = FindSceneObject(sceneObjects, "Offline Reward Artwork")?.GetComponent<Image>();
+                Add(results, "离线收益正式美术与动态金额", offlineArtwork?.sprite == GunArmyArt.OfflineReward1110 &&
+                    offlineArtwork?.sprite != null && offlineArtwork.preserveAspect && offlineCoinsValue != null &&
                     offlineCoinsValue.rectTransform.anchorMin.x >= 0.55f &&
-                    offlineDurationValue.horizontalOverflow == HorizontalWrapMode.Overflow &&
-                    offlineCoinsValue.horizontalOverflow == HorizontalWrapMode.Overflow,
-                    "时长与金币分别放在美术固定标签右侧，并保持单行显示");
+                    offlineCoinsValue.rectTransform.anchorMax.x <= 0.85f &&
+                    offlineCoinsValue.resizeTextForBestFit && !offlineCoinsValue.text.Contains("+"),
+                    "保留底图比例，动态金额位于已绘制加号右侧，长金额自动缩放");
                 var offlineClaimButton = FindSceneObject(sceneObjects, "Claim Offline Reward")?.GetComponent<Button>();
                 var offlineDoubleClaimButton = FindSceneObject(sceneObjects, "Claim Double Offline Reward")?.GetComponent<Button>();
                 var offlineDoubleClaimImage = offlineDoubleClaimButton?.GetComponent<Image>();
@@ -402,17 +322,17 @@ namespace GunArmy.Editor
                     Mathf.Abs(offlineClaimLayout.anchorMax.y - offlineClaimLayout.anchorMin.y -
                         (offlineDoubleClaimLayout.anchorMax.y - offlineDoubleClaimLayout.anchorMin.y)) < 0.001f &&
                     offlineClaimLayout.anchorMin.x < offlineDoubleClaimLayout.anchorMin.x &&
-                    offlineClaimLayout.anchorMax.y <= 1f - 760f / 1400f + 0.001f &&
-                    offlineDoubleClaimLayout.anchorMax.y <= 1f - 760f / 1400f + 0.001f &&
+                    offlineClaimLayout.anchorMax.y <= 1f - 750f / 1400f + 0.001f &&
+                    offlineDoubleClaimLayout.anchorMax.y <= 1f - 750f / 1400f + 0.001f &&
+                    offlineClaimLayout.anchorMax.x < offlineDoubleClaimLayout.anchorMin.x &&
                     offlineClaimLayout.anchorMin.y >= 1f - (248f + 768f) / 1400f - 0.001f &&
                     offlineDoubleClaimLayout.anchorMin.y >= 1f - (248f + 768f) / 1400f - 0.001f;
-                var offlineButtonImagesPreserveAspect = offlineClaimButton?.GetComponent<Image>()?.preserveAspect == true &&
-                    offlineDoubleClaimImage?.preserveAspect == true;
+                var offlineButtonsUseArtwork = offlineClaimButton?.GetComponent<Image>()?.color.a == 0f &&
+                    offlineDoubleClaimImage?.color.a == 0f;
                 Add(results, "离线收益双倍广告入口", typeof(GunArmyGame).GetMethod("WatchAdForDoubleOfflineReward") != null &&
-                    offlineClaimButton != null && offlineDoubleClaimButton != null && offlineDoubleClaimImage?.sprite != null &&
-                    offlineDoubleClaimImage.sprite.name.StartsWith("btn_double_claim") &&
+                    offlineClaimButton != null && offlineDoubleClaimButton != null &&
                     typeof(IGunArmyPlatform).GetMethod("ShowRewardedVideo") != null && offlineButtonsAtBottom &&
-                    offlineButtonImagesPreserveAspect &&
+                    offlineButtonsUseArtwork &&
                     offlineCloseButton == null,
                     "离线收益必须选择底部左侧普通领取或右侧双倍领取广告");
 
@@ -428,17 +348,14 @@ namespace GunArmy.Editor
                 var hud = FindSceneObject(sceneObjects, "HUD");
                 var collection = FindSceneObject(sceneObjects, "Weapon Collection");
                 var hero = FindSceneObject(sceneObjects, "HUD Profile");
-                var firstCard = FindSceneObject(sceneObjects, "Collection Weapon 0");
                 var placementConfirm = FindSceneObject(sceneObjects, "Confirm Placement");
                 var placementCancel = FindSceneObject(sceneObjects, "Cancel Placement");
                 Add(results, "启动直接入局", !game.IsMainMenu && hud != null && hud.activeInHierarchy &&
                     mainMenu != null && !mainMenu.activeInHierarchy && game.Player == null,
                     "主页隐藏，HUD与无角色的个人战场已直接进入运行状态");
-                Add(results, "失败自动回退", FindSceneObject(sceneObjects, "Result Panel") == null &&
-                    typeof(GunArmyGame).GetProperty("IsReturningToPreviousWave") != null &&
-                    typeof(GunArmyUI).GetMethod("ShowWaveFallback") != null &&
-                    Mathf.Approximately(GunArmyGame.WaveFallbackDelay, 1f),
-                    "失败结算页未构建，警戒线失守后将短暂提示并自动回退上一波");
+                Add(results, "关卡切换不阻挡战斗", FindSceneObject(sceneObjects, "Result Panel") == null &&
+                    FindSceneObject(sceneObjects, "Campaign Complete") == null,
+                    "失守直接回退，打完最终关后直接重开最终关");
                 Add(results, "波次剩余怪物", typeof(GunArmyGame).GetProperty("RemainingWaveEnemyCount") != null &&
                     FindSceneObject(sceneObjects, "Wave Text")?.GetComponent<Text>() != null,
                     $"本波剩余={game.RemainingWaveEnemyCount}，当前场上={game.RemainingEnemyCount}");
@@ -479,7 +396,7 @@ namespace GunArmy.Editor
                     "安全区对象已构建");
                 Add(results, "头像资料入口", hero != null && hero.GetComponent<Button>() != null && collection != null,
                     "局内头像带按钮，资料面板已构建");
-                Add(results, "单枪秒伤入口", firstCard != null && firstCard.GetComponent<Button>() != null &&
+                Add(results, "单枪秒伤入口",
                     FindSceneObject(sceneObjects, "Weapon Detail Panel") != null,
                     "枪械卡片和逐炮塔秒伤面板已构建");
                 Add(results, "游戏内无排行入口", FindSceneObject(sceneObjects, "Open Leaderboard") == null &&
@@ -488,7 +405,6 @@ namespace GunArmy.Editor
                 Add(results, "9.18界面接线", FindSceneObject(sceneObjects, "Chest Card Frame")?.GetComponent<Image>() != null &&
                     FindSceneObject(sceneObjects, "Chest Weapon Silhouette")?.GetComponent<Image>() != null &&
                     FindSceneObject(sceneObjects, "Chest Odds Toggle") == null &&
-                    FindSceneObject(sceneObjects, "Open Weapon Catalog")?.GetComponent<Button>() != null &&
                     FindSceneObject(sceneObjects, "Profile Gun Slot 5") != null &&
                     FindSceneObject(sceneObjects, "Upgrade Row 2") != null &&
                     FindSceneObject(sceneObjects, "Ranking 秒伤 Tab") == null &&
@@ -515,33 +431,6 @@ namespace GunArmy.Editor
                 Add(results, "平台分享直达", FindSceneObject(sceneObjects, "Platform Benefits") == null &&
                     FindSceneObject(sceneObjects, "Share Reward") == null,
                     "分享入口不再创建中间弹窗");
-                var catalogPanel = FindSceneObject(sceneObjects, "Weapon Catalog Panel");
-                var catalogBackground = FindSceneObject(sceneObjects, "Catalog Background");
-                var catalogTitle = FindSceneObject(sceneObjects, "Weapon Catalog Title")?.GetComponent<Text>();
-                Add(results, "Weapon catalog header cleanup", catalogPanel != null &&
-                    catalogBackground?.GetComponent<RawImage>() != null &&
-                    catalogTitle != null && catalogTitle.text == "枪械图鉴",
-                    "Catalog uses a cropped neutral background without baked ranking tabs");
-                var catalogWeaponIcons = sceneObjects
-                    .Where(item => item.name == "Weapon Icon")
-                    .Select(item => item.GetComponent<RectTransform>())
-                    .Where(item => item != null)
-                    .ToArray();
-                var catalogWeaponTexts = sceneObjects
-                    .Where(item => item.name == "Weapon Detail")
-                    .Select(item => item.GetComponent<RectTransform>())
-                    .Where(item => item != null)
-                    .ToArray();
-                var catalogRowsAligned = catalogWeaponIcons.Length == WeaponCatalog.All.Length &&
-                    catalogWeaponTexts.Length == WeaponCatalog.All.Length &&
-                    catalogWeaponIcons.All(item =>
-                        Mathf.Abs(item.anchorMin.x - 0.165f) < 0.001f &&
-                        Mathf.Abs(item.anchorMax.x - 0.295f) < 0.001f &&
-                        Mathf.Abs(item.anchorMin.y - 0.1f) < 0.001f &&
-                        Mathf.Abs(item.anchorMax.y - 0.9f) < 0.001f) &&
-                    catalogWeaponTexts.All(item => item.anchorMin.x >= 0.315f);
-                Add(results, "图鉴枪械与边框对齐", catalogRowsAligned,
-                    $"枪械图标={catalogWeaponIcons.Length}/40，说明文字={catalogWeaponTexts.Length}/40");
                 var settingsBackground = FindSceneObject(sceneObjects, "Settings Background")?.GetComponent<RectTransform>();
                 var settingsClose = FindSceneObject(sceneObjects, "Close Settings")?.GetComponent<RectTransform>();
                 var settingsMusicToggle = FindSceneObject(sceneObjects, "Music Toggle")?.GetComponent<RectTransform>();
@@ -567,8 +456,6 @@ namespace GunArmy.Editor
                         ? "四个开关及两组音量控件均位于对应行内且互不重叠"
                         : "设置控件超出面板或侵入相邻设置行");
                 var chestBackdropClose = FindSceneObject(sceneObjects, "Chest Backdrop Close")?.GetComponent<Button>();
-                var chestClosedGraphic = FindSceneObject(sceneObjects, "Chest Closed")?.GetComponent<Image>();
-                var chestOpenGraphic = FindSceneObject(sceneObjects, "Chest Open")?.GetComponent<Image>();
                 var chestMakeupButton = FindSceneObject(sceneObjects, "Chest Makeup Difference")?.GetComponent<Button>();
                 var chestBuyLayout = FindSceneObject(sceneObjects, "Chest Offer")?.GetComponent<RectTransform>();
                 var chestSkipLayout = FindSceneObject(sceneObjects, "Skip Chest")?.GetComponent<RectTransform>();
@@ -596,25 +483,37 @@ namespace GunArmy.Editor
                     chestMakeupPurchaseSample.Coins == 0L;
                 var chestMakeupLayoutValid = chestBuyLayout != null && chestSkipLayout != null &&
                     chestMakeupLayout != null &&
-                    chestMakeupLayout.anchorMax.y <= Mathf.Min(chestBuyLayout.anchorMin.y, chestSkipLayout.anchorMin.y) &&
-                    Mathf.Abs((chestMakeupLayout.anchorMin.x + chestMakeupLayout.anchorMax.x) * 0.5f - 0.5f) < 0.001f &&
-                    chestBuyLayout.anchorMin.y >= 0.18f && chestSkipLayout.anchorMin.y >= 0.18f &&
-                    chestMakeupLayout.anchorMax.x - chestMakeupLayout.anchorMin.x >= 0.44f &&
-                    chestMakeupLayout.anchorMax.y - chestMakeupLayout.anchorMin.y >= 0.19f;
-                var chestArtworkScaledDown = chestClosedGraphic != null && chestOpenGraphic != null &&
-                    chestClosedGraphic.rectTransform.anchorMax.x - chestClosedGraphic.rectTransform.anchorMin.x <= 0.30f &&
-                    chestOpenGraphic.rectTransform.anchorMax.x - chestOpenGraphic.rectTransform.anchorMin.x <= 0.33f;
+                    chestBuyLayout.anchorMin == chestMakeupLayout.anchorMin &&
+                    chestBuyLayout.anchorMax == chestMakeupLayout.anchorMax &&
+                    chestBuyLayout.anchorMax.x < chestSkipLayout.anchorMin.x &&
+                    Mathf.Approximately(chestBuyLayout.anchorMax.y, chestSkipLayout.anchorMax.y);
+                var chestCard = FindSceneObject(sceneObjects, "Chest Card Frame")?.GetComponent<Image>();
                 Add(results, "Chest blank-area close", chestBackdropClose != null &&
-                    chestClosedGraphic != null && chestClosedGraphic.raycastTarget &&
-                    chestOpenGraphic != null && chestOpenGraphic.raycastTarget,
-                    "Blank backdrop closes the chest while chest artwork blocks accidental dismissal");
+                    chestCard != null && chestCard.raycastTarget,
+                    "Blank backdrop closes the popup and the weapon card blocks accidental dismissal");
                 Add(results, "Chest makeup-difference rewarded ad", chestMakeupButton != null &&
                     chestMakeupButton.GetComponent<Image>()?.sprite != null &&
                     typeof(GunArmyGame).GetMethod("WatchAdToMakeUpChestDifference") != null &&
                     typeof(GunArmyGame).GetMethod("CompleteChestOfferReveal") != null &&
-                    chestMakeupEligibility && chestMakeupClearsCoins && chestMakeupLayoutValid &&
-                    chestArtworkScaledDown,
+                    chestMakeupEligibility && chestMakeupClearsCoins && chestMakeupLayoutValid,
                     $"补差价上限=最高波次重生收益×2，最低50000；第1波={chestMakeupLimitWave1}，第200波={chestMakeupLimitWave200}");
+                var openBagSprites = new[]
+                {
+                    "panel", "star_plaque", "divider", "bag", "sparkle", "button_buy", "button_skip",
+                    "ad_card", "ad_film", "auto_buy_banner", "coin_stack", "close_button",
+                    "prop_lantern", "prop_stone_lantern", "prop_plant", "prop_plant_tall"
+                };
+                var openBagLoaded = openBagSprites.Count(name =>
+                    Resources.Load<Sprite>("GunArmyArt/UI/Update20261111/OpenBag/" + name) != null);
+                var openBagPanel = FindSceneObject(sceneObjects, "Chest Card Panel")?.GetComponent<Image>();
+                var openBagDps = FindSceneObject(sceneObjects, "Chest DPS")?.GetComponent<Text>();
+                Add(results, "1111开袋界面美术接入", openBagLoaded == openBagSprites.Length &&
+                    openBagPanel != null && openBagPanel.sprite != null &&
+                    openBagPanel.sprite.name == "panel" &&
+                    openBagDps != null &&
+                    FindSceneObject(sceneObjects, "Chest Makeup Difference") != null &&
+                    FindSceneObject(sceneObjects, "Chest Offer")?.GetComponentInChildren<Text>(true) != null,
+                    $"开袋素材={openBagLoaded}/{openBagSprites.Length}，使用完整底板");
                 var uniqueFixedWeapons = game.SaveData.Turrets.All(item => item != null &&
                     item.SlotIndex == WeaponCatalog.GetFixedSlotIndex(item.Type)) &&
                     game.SaveData.Turrets.Select(item => item.Type).Distinct().Count() == game.SaveData.Turrets.Count;
@@ -921,81 +820,11 @@ namespace GunArmy.Editor
                 level200.IsBossLevel && level200.UsesBoss2Health &&
                 level200.BatchCount == 8 && level200.NormalCount == 84 &&
                 level200.WeightCount == 20 && level200.TotalPlannedCount == 105;
-            var themesValid = GunArmyArt.GetEnemyTheme(1) == GunArmyEnemyTheme.Skeleton &&
-                GunArmyArt.GetEnemyTheme(40) == GunArmyEnemyTheme.Skeleton &&
-                GunArmyArt.GetEnemyTheme(41) == GunArmyEnemyTheme.Zombie &&
-                GunArmyArt.GetEnemyTheme(81) == GunArmyEnemyTheme.Wolf &&
-                GunArmyArt.GetEnemyTheme(121) == GunArmyEnemyTheme.Slime &&
-                GunArmyArt.GetEnemyTheme(161) == GunArmyEnemyTheme.Element &&
-                GunArmyArt.GetEnemyVariantCount(GunArmyEnemyTheme.Skeleton) == 7 &&
-                GunArmyArt.GetEnemyVariantCount(GunArmyEnemyTheme.Zombie) == 4 &&
-                GunArmyArt.GetEnemyVariantCount(GunArmyEnemyTheme.Wolf) == 8 &&
-                GunArmyArt.GetEnemyVariantCount(GunArmyEnemyTheme.Slime) == 7 &&
-                GunArmyArt.GetEnemyVariantCount(GunArmyEnemyTheme.Element) == 5 &&
-                GunArmyArt.GetFallbackEnemySpine(GunArmyEnemyTheme.Skeleton, false) ==
-                    "Skeletons/skeleton_1" &&
-                GunArmyArt.GetFallbackEnemySpine(GunArmyEnemyTheme.Skeleton, true) ==
-                    "Skeletons/skeleton_boss_1";
-            var themeArtValid =
-                Resources.Load<Material>("GunArmyArt/Enemies/Spine/SpineRuntimeBase")?.shader?.name ==
-                    "Spine/Skeleton" &&
-                GunArmySpineEnemyView.IsAvailableFor("Skeletons/skeleton_1") &&
-                GunArmySpineEnemyView.IsAvailableFor("Skeletons/skeleton_2") &&
-                GunArmySpineEnemyView.IsAvailableFor("Skeletons/skeleton_3") &&
-                GunArmySpineEnemyView.IsAvailableFor("Skeletons/skeleton_4") &&
-                GunArmySpineEnemyView.IsAvailableFor("Skeletons/skeleton_5") &&
-                GunArmySpineEnemyView.IsAvailableFor("Skeletons/skeleton_6") &&
-                GunArmySpineEnemyView.IsAvailableFor("Skeletons/skeleton_7") &&
-                GunArmySpineEnemyView.IsAvailableFor("Skeletons/skeleton_boss_1") &&
-                GunArmySpineEnemyView.IsAvailableFor("Skeletons/skeleton_boss_2") &&
-                GunArmySpineEnemyView.IsAvailableFor("g1_bc_2") &&
-                GunArmySpineEnemyView.IsAvailableFor("g1_bc_3") &&
-                GunArmySpineEnemyView.IsAvailableFor("g1_bc_4") &&
-                GunArmySpineEnemyView.IsAvailableFor("g1_bc_5") &&
-                GunArmySpineEnemyView.IsAvailableFor("g1_boss_2_V2") &&
-                GunArmySpineEnemyView.IsAvailableFor("Wolf/wolf_1") &&
-                GunArmySpineEnemyView.IsAvailableFor("Wolf/wolf_2") &&
-                GunArmySpineEnemyView.IsAvailableFor("Wolf/wolf_3") &&
-                GunArmySpineEnemyView.IsAvailableFor("Wolf/wolf_4") &&
-                GunArmySpineEnemyView.IsAvailableFor("Wolf/wolf_5") &&
-                GunArmySpineEnemyView.IsAvailableFor("Wolf/wolf_6") &&
-                GunArmySpineEnemyView.IsAvailableFor("Wolf/wolf_7") &&
-                GunArmySpineEnemyView.IsAvailableFor("Wolf/wolf_8") &&
-                GunArmySpineEnemyView.IsAvailableFor("Wolf/wolf_boss_1") &&
-                GunArmySpineEnemyView.IsAvailableFor("Wolf/wolf_boss_2") &&
-                GunArmySpineEnemyView.IsAvailableFor("Element/element_1") &&
-                GunArmySpineEnemyView.IsAvailableFor("Element/element_2") &&
-                GunArmySpineEnemyView.IsAvailableFor("Element/element_3") &&
-                GunArmySpineEnemyView.IsAvailableFor("Element/element_4") &&
-                GunArmySpineEnemyView.IsAvailableFor("Element/element_5") &&
-                GunArmySpineEnemyView.IsAvailableFor("Element/element_boss_1") &&
-                GunArmySpineEnemyView.IsAvailableFor("Element/element_boss_2") &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Wolf/wolf_fire") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Wolf/wolf_shadow") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Wolf/wolf_ice") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Wolf/spike_wolf") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Wolf/armor_wolf") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Wolf/eye_wolf") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Wolf/bone_wolf") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Wolf/mineral_wolf") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Wolf/boss_flame") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Wolf/boss_dark") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Slime/slime_pumpkin") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Slime/slime_vampire") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Slime/slime_ghost") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Slime/slime_cat") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Slime/slime_witch") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Slime/slime_mummy") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Slime/slime_spider") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Slime/boss_tree_elder") != null &&
-                Resources.Load<Sprite>("GunArmyArt/Enemies/Themes/Slime/boss_zombie_king") != null;
-            var activeSpineViews = Resources.FindObjectsOfTypeAll<GunArmySpineEnemyView>()
-                .Where(item => item != null && item.gameObject.scene.IsValid() && item.gameObject.activeInHierarchy)
-                .ToArray();
-            var activeSpineModelsVisible = activeSpineViews.Length == 0 ||
-                activeSpineViews.All(item => item.HasVisibleMesh);
-            Add(results, "运行中怪物模型可见", activeSpineModelsVisible,
-                $"活动Spine模型={activeSpineViews.Length}，具有可见网格={activeSpineViews.Count(item => item.HasVisibleMesh)}");
+            var spiritArtValid = Enumerable.Range(0, 10).All(kind =>
+                Enumerable.Range(0, 6).All(frame => GunArmyArtifactArt.EnemyFrame(kind, frame) != null));
+            var visibleSpirits = GunArmyEnemy.Active.All(enemy =>
+                enemy.GetComponent<SpriteRenderer>()?.sprite != null);
+            Add(results, "运行中怪物模型可见", visibleSpirits, "活动怪物使用交付序列帧");
             var rewardsValid = GunArmyLevelDesign.BaseCoinReward(1, GunArmyEnemyBalanceClass.Normal) == 1 &&
                 GunArmyLevelDesign.BaseCoinReward(1, GunArmyEnemyBalanceClass.Weight) == 2 &&
                 GunArmyLevelDesign.BaseCoinReward(120, GunArmyEnemyBalanceClass.Normal) == 57 &&
@@ -1020,8 +849,7 @@ namespace GunArmy.Editor
             Add(results, "关卡批次与每20关Boss", plansValid,
                 $"20关={level20.TotalPlannedCount}只/Boss1，40关={level40.TotalPlannedCount}只/Boss2，" +
                 $"199关={level199.TotalPlannedCount}只/无Boss，200关={level200.TotalPlannedCount}只/Boss2");
-            Add(results, "五组40关主题与完整普通怪物", themesValid && themeArtValid,
-                $"1/41/81/121/161关={GunArmyArt.GetEnemyThemeName(1)}/{GunArmyArt.GetEnemyThemeName(41)}/{GunArmyArt.GetEnemyThemeName(81)}/{GunArmyArt.GetEnemyThemeName(121)}/{GunArmyArt.GetEnemyThemeName(161)}，狼群与史莱姆素材={themeArtValid}");
+            Add(results, "随机怪物素材池", spiritArtValid, "10种怪物不再按关卡主题限制");
             Add(results, "怪物金币与活动上限", rewardsValid &&
                 GunArmyLevelDesign.MaximumActiveEnemies == 40,
                 $"1/120/200关普通金币={GunArmyLevelDesign.BaseCoinReward(1, GunArmyEnemyBalanceClass.Normal)}/{GunArmyLevelDesign.BaseCoinReward(120, GunArmyEnemyBalanceClass.Normal)}/{GunArmyLevelDesign.BaseCoinReward(200, GunArmyEnemyBalanceClass.Normal)}，重装/机制={GunArmyLevelDesign.BaseCoinReward(1, GunArmyEnemyBalanceClass.Weight)}/{GunArmyLevelDesign.BaseCoinReward(1, GunArmyEnemyBalanceClass.Mechanism)}，上限={GunArmyLevelDesign.MaximumActiveEnemies}");
@@ -1088,8 +916,7 @@ namespace GunArmy.Editor
             try
             {
                 var outward = GunArmyGame.GetBaseOutwardDirection(game.BasePosition);
-                nearEnemy = GunArmyEnemy.Spawn(game.BasePosition +
-                    outward * (GunArmyGame.BaseWarningLineOffset + 0.1f), EnemyType.Tank);
+                nearEnemy = GunArmyEnemy.Spawn(new Vector2(0f, game.DefenseWallY + 0.1f), EnemyType.Tank);
                 farEnemy = GunArmyEnemy.Spawn(game.BasePosition + outward * 10.8f, EnemyType.Tank);
                 var selected = GunArmyEnemy.FindClosestToBase(game.BasePosition);
                 Add(results, "实际基地优先索敌", ReferenceEquals(selected, nearEnemy),
@@ -1263,7 +1090,7 @@ namespace GunArmy.Editor
                 var cameraFollowed = cameraDistance < 0.8f;
                 Add(results, "实际串门资料", ReferenceEquals(game.NearestVisitorBase, visitorBase.Data) &&
                     prompt != null && profilePanel != null && profilePanel.activeSelf && profileText != null &&
-                    profileText.text.Contains(visitorBase.Data.PlayerName) && game.IsInterfacePaused && cameraFollowed,
+                    profileText.text.Contains(visitorBase.Data.PlayerName) && game.IsBattleInputBlocked && cameraFollowed,
                     profileText == null ? "访客资料文本不存在" :
                     $"已到达{visitorBase.Data.PlayerName}基地，资料打开并暂停，" +
                     $"镜头={camera?.transform.position}，边界目标={expectedCameraPosition}，距离={cameraDistance:0.00}");
@@ -1304,7 +1131,7 @@ namespace GunArmy.Editor
                     GunArmyGame.PlayerRespawnPosition) < 0.05f;
 
                 directoryButton?.onClick.Invoke();
-                var directoryOpened = directoryPanel != null && directoryPanel.activeSelf && game.IsInterfacePaused;
+                var directoryOpened = directoryPanel != null && directoryPanel.activeSelf && game.IsBattleInputBlocked;
                 navigateButton?.onClick.Invoke();
                 var updateNavigation = typeof(GunArmyUI).GetMethod("UpdateNavigationHud",
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
@@ -1315,7 +1142,7 @@ namespace GunArmy.Editor
                 var targetName = game.VisitorBases[0].Data.PlayerName;
                 var navigationActive = navigation != null && navigation.gameObject.activeSelf &&
                     navigation.text.Contains(targetName) && directoryPanel != null && !directoryPanel.activeSelf &&
-                    !game.IsInterfacePaused;
+                    !game.IsBattleInputBlocked;
 
                 Add(results, "实际导航与回城", homeButton != null && returnedHome && directoryButton != null &&
                     directoryOpened && navigateButton != null && navigationActive,
@@ -1337,7 +1164,7 @@ namespace GunArmy.Editor
             heroButton?.onClick.Invoke();
             var hudInputGroup = FindSceneObject(sceneObjects, "HUD")?.GetComponent<CanvasGroup>();
             Add(results, "实际头像资料入口", heroButton != null && collectionPanel != null && collectionPanel.activeSelf &&
-                game != null && game.IsInterfacePaused && collectionPanel.transform.GetSiblingIndex() ==
+                game != null && game.IsBattleInputBlocked && collectionPanel.transform.GetSiblingIndex() ==
                 collectionPanel.transform.parent.childCount - 1 && hudInputGroup != null &&
                 !hudInputGroup.interactable && !hudInputGroup.blocksRaycasts,
                 collectionPanel != null && collectionPanel.activeSelf
@@ -1360,23 +1187,16 @@ namespace GunArmy.Editor
                 $"收藏={collectionProgressFill?.rectTransform.localScale.x * 100f:0}%/{expectedCollectionProgress * 100f:0}% ，" +
                 $"波次={waveProgressFill?.rectTransform.localScale.x * 100f:0}%/{expectedWaveProgress * 100f:0}%");
 
-            var catalogButton = FindSceneObject(sceneObjects, "Open Weapon Catalog")?.GetComponent<Button>();
-            var catalogPanel = FindSceneObject(sceneObjects, "Weapon Catalog Panel");
-            catalogButton?.onClick.Invoke();
-            var firstCardButton = FindSceneObject(sceneObjects, "Collection Weapon 0")?.GetComponent<Button>();
-            var detailPanel = FindSceneObject(sceneObjects, "Weapon Detail Panel");
-            firstCardButton?.onClick.Invoke();
-            Add(results, "实际单枪秒伤入口", catalogButton != null && catalogPanel != null &&
-                catalogPanel.activeSelf && firstCardButton != null && detailPanel != null && detailPanel.activeSelf,
-                detailPanel != null && detailPanel.activeSelf ? "点击枪械卡后秒伤详情已打开" : "秒伤详情未打开");
-            FindSceneObject(sceneObjects, "Close Weapon Detail")?.GetComponent<Button>()?.onClick.Invoke();
-            FindSceneObject(sceneObjects, "Close Weapon Catalog")?.GetComponent<Button>()?.onClick.Invoke();
+            Add(results, "旧武器图鉴已移除", FindSceneObject(sceneObjects, "Open Weapon Catalog") == null &&
+                FindSceneObject(sceneObjects, "Weapon Catalog Panel") == null &&
+                FindSceneObject(sceneObjects, "Collection Weapon 0") == null,
+                "背包不创建旧图鉴热区、页面及武器卡片");
 
             var closeCollection = FindSceneObject(sceneObjects, "Close Collection")?.GetComponent<Button>();
             var closeRect = closeCollection?.transform as RectTransform;
             closeCollection?.onClick.Invoke();
             Add(results, "个人资料返回", closeCollection != null && collectionPanel != null &&
-                !collectionPanel.activeSelf && game != null && !game.IsInterfacePaused &&
+                !collectionPanel.activeSelf && game != null && !game.IsBattleInputBlocked &&
                 hudInputGroup != null && hudInputGroup.interactable && hudInputGroup.blocksRaycasts,
                 "资料面板可返回战场");
 
@@ -1446,7 +1266,6 @@ namespace GunArmy.Editor
                 typeof(GunArmyGame).GetMethod("ShareForOfflineReward") != null,
                 "分享按钮直接调用平台分享，不创建分享弹窗");
 
-            if (detailPanel != null) detailPanel.SetActive(false);
             if (collectionPanel != null) collectionPanel.SetActive(false);
             game?.SetInterfacePaused(false);
         }
@@ -1474,7 +1293,7 @@ namespace GunArmy.Editor
             {
                 Time.timeScale = 1f;
                 profileButton?.onClick.Invoke();
-                var profileOpened = profilePanel != null && profilePanel.activeSelf && game.IsInterfacePaused;
+                var profileOpened = profilePanel != null && profilePanel.activeSelf && game.IsBattleInputBlocked;
                 settingsButton?.onClick.Invoke();
                 var panelOpenedWithoutPause = settingsPanel != null && settingsPanel.activeSelf &&
                     profileOpened && profilePanel != null && !profilePanel.activeSelf &&
@@ -1552,16 +1371,23 @@ namespace GunArmy.Editor
                     $"设置字段={saveFieldsComplete}，独立循环音乐源={musicSeparated}");
                 var weaponSoundRoutingComplete =
                     typeof(GunArmyFeedback).GetMethod("PlayWeaponShot") != null &&
-                    Resources.Load<AudioClip>("GunArmyAudio/weapon_shot") != null &&
+                    typeof(GunArmyFeedback).GetMethod("PlayWeaponHit") != null &&
+                    Resources.Load<AudioClip>("GunArmyAudio/artifact_sword") != null &&
+                    Resources.Load<AudioClip>("GunArmyAudio/artifact_bell") != null &&
+                    Resources.Load<AudioClip>("GunArmyAudio/artifact_electric") != null &&
+                    Resources.Load<AudioClip>("GunArmyAudio/artifact_fire") != null &&
+                    Resources.Load<AudioClip>("GunArmyAudio/ui_click") != null &&
+                    Resources.Load<AudioClip>("GunArmyAudio/artifact_reward") != null &&
+                    Resources.Load<AudioClip>("GunArmyAudio/artifact_upgrade") != null &&
+                    Resources.Load<AudioClip>("GunArmyAudio/coin_collect") != null &&
                     Resources.Load<AudioClip>("GunArmyAudio/background_loop") != null &&
-                    Resources.Load<AudioClip>("GunArmyAudio/boss_battle") != null &&
                     System.Enum.IsDefined(typeof(GunArmySound), "WaveStart") &&
                     !System.Enum.IsDefined(typeof(GunArmySound), "Acceleration") &&
                     System.Enum.IsDefined(typeof(GunArmySound), "Rebirth");
-                Add(results, "枪械与战斗事件音效", weaponSoundRoutingComplete,
+                Add(results, "法器与界面正式音频", weaponSoundRoutingComplete,
                     weaponSoundRoutingComplete
-                        ? "正式枪声与普通背景音乐已导入"
-                        : "正式枪声、背景音乐或事件音效枚举不完整");
+                        ? "四类法器音效、界面反馈与灵符巡夜循环已导入"
+                        : "正式法器音效、背景音乐或事件接口不完整");
                 game.SetMusicVolume(0.37f);
                 game.SetSoundVolume(0.63f);
                 var musicSource = feedbackSources?.FirstOrDefault(source => source != null && source.loop);
@@ -1679,27 +1505,21 @@ namespace GunArmy.Editor
                     game.ChestOffer.Type == savedOfferType && game.ChestOfferQuality == savedOfferQuality &&
                     !game.ChestOfferRequiresReveal;
                 var chestCardFrame = FindSceneObject(sceneObjects, "Chest Card Frame")?.GetComponent<RectTransform>();
-                var chestPrice = FindSceneObject(sceneObjects, "Chest Price")?.GetComponent<Text>();
                 var chestName = FindSceneObject(sceneObjects, "Chest Weapon Name")?.GetComponent<Text>();
-                var priceRect = chestPrice?.rectTransform;
-                var priceInsideCard = chestCardFrame != null && priceRect != null &&
-                    priceRect.anchorMin.x >= chestCardFrame.anchorMin.x &&
-                    priceRect.anchorMax.x <= chestCardFrame.anchorMax.x &&
-                    priceRect.anchorMin.y >= chestCardFrame.anchorMin.y + 24f / 1360f &&
-                    priceRect.anchorMax.y <= chestCardFrame.anchorMax.y;
+                var priceInsideCard = chestCardFrame != null && offerText != null &&
+                    offerText.transform.parent is RectTransform purchaseRect &&
+                    purchaseRect.anchorMax.y < chestCardFrame.anchorMin.y;
                 var expectedNameColor = GunArmyProgression.RarityColor(game.ChestOffer.Rarity);
                 var nameUsesRarityColor = chestName != null &&
                     (new Vector4(chestName.color.r, chestName.color.g, chestName.color.b, chestName.color.a) -
                      new Vector4(expectedNameColor.r, expectedNameColor.g, expectedNameColor.b, expectedNameColor.a))
                     .sqrMagnitude < 0.0001f;
                 var paidOffer = game.ChestOfferPrice > 0 &&
-                    offerText != null && offerText.text.Contains("价格") && offerText.text.Contains("金币") &&
-                    offerText.supportRichText && offerText.text.Contains("<color=#FFD34D>");
+                    offerText != null && offerText.text == GunArmyProgression.FormatCoins(game.ChestOfferPrice);
                 var leaveButton = FindSceneObject(sceneObjects, "Skip Chest")?.GetComponent<Button>();
                 var closeButton = FindSceneObject(sceneObjects, "Close Chest")?.GetComponent<Button>();
                 var exitControls = leaveButton != null && closeButton != null &&
-                    leaveButton.GetComponentInChildren<Text>(true).text.Contains("稍后再买") &&
-                    closeButton.GetComponent<Image>()?.sprite != null &&
+                    leaveButton.GetComponentInChildren<Text>(true).text == "跳过" &&
                     closeButton.GetComponentInChildren<Text>(true).text == string.Empty;
                 game.CloseChest();
                 Add(results, "无限开箱与基地宝箱", chanceFieldIgnored && !activePickupChest && firstOpened &&
@@ -2036,5 +1856,6 @@ namespace GunArmy.Editor
         }
     }
 }
+
 
 

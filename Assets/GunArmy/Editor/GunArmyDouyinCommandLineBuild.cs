@@ -55,6 +55,15 @@ namespace GunArmy.Editor
             BuildWithOptions(BuildOptions.None);
         }
 
+        public static void BuildCurrentTarget()
+        {
+            if ((int)EditorUserBuildSettings.activeBuildTarget != 47)
+                throw new InvalidOperationException("Current target is not MiniGame; refusing to switch targets automatically.");
+            Build();
+            // Batch mode exits before delayed editor callbacks run.
+            GunArmyDouyinBuildCompatibility.PackageCurrentDouyinFolder();
+        }
+
         public static void BuildDevelopment()
         {
             BuildWithOptions(BuildOptions.Development);

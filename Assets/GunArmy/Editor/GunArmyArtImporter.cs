@@ -8,14 +8,47 @@ namespace GunArmy.Editor
         private const string ArtRoot = "Assets/GunArmy/Resources/GunArmyArt/";
         private const string AudioRoot = "Assets/GunArmy/Resources/GunArmyAudio/";
 
+        private const int FullResolutionLimit = 8192;
+
+        private static bool ConfigureUncompressedTexture(TextureImporter importer)
+        {
+            var changed = importer.npotScale != TextureImporterNPOTScale.None;
+            importer.npotScale = TextureImporterNPOTScale.None;
+            var defaults = importer.GetDefaultPlatformTextureSettings();
+            if (ApplyUncompressed(defaults))
+            {
+                importer.SetPlatformTextureSettings(defaults);
+                changed = true;
+            }
+            foreach (var platform in new[] { "Standalone", "Server", "WebGL", "WeixinMiniGame", "PlayableAds", "Android", "iPhone" })
+            {
+                var settings = importer.GetPlatformTextureSettings(platform);
+                if (!settings.overridden || !ApplyUncompressed(settings)) continue;
+                importer.SetPlatformTextureSettings(settings);
+                changed = true;
+            }
+            return changed;
+        }
+
+        private static bool ApplyUncompressed(TextureImporterPlatformSettings settings)
+        {
+            if (settings.maxTextureSize == FullResolutionLimit && settings.format == TextureImporterFormat.Automatic &&
+                settings.textureCompression == TextureImporterCompression.Uncompressed && !settings.crunchedCompression)
+                return false;
+
+            settings.maxTextureSize = FullResolutionLimit;
+            settings.format = TextureImporterFormat.Automatic;
+            settings.textureCompression = TextureImporterCompression.Uncompressed;
+            settings.crunchedCompression = false;
+            return true;
+        }
+
         private void OnPreprocessTexture()
         {
-            if (!assetPath.StartsWith(ArtRoot, System.StringComparison.Ordinal))
-            {
-                return;
-            }
-
-            Configure((TextureImporter)assetImporter);
+            if (!assetPath.StartsWith("Assets/", System.StringComparison.Ordinal)) return;
+            var importer = (TextureImporter)assetImporter;
+            if (assetPath.StartsWith(ArtRoot, System.StringComparison.Ordinal)) Configure(importer);
+            else ConfigureUncompressedTexture(importer);
         }
 
         private void OnPreprocessAudio()
@@ -26,21 +59,61 @@ namespace GunArmy.Editor
             }
 
             var importer = (AudioImporter)assetImporter;
-            var isWeaponShot = assetPath.EndsWith("/weapon_shot.wav", System.StringComparison.Ordinal);
-            importer.forceToMono = isWeaponShot;
-            importer.loadInBackground = !isWeaponShot;
+            var isMusic = assetPath.EndsWith("/background_loop.wav", System.StringComparison.Ordinal);
+            importer.forceToMono = !isMusic;
+            // Normalize is serialized but not a public AudioImporter property in this editor.
+            var serialized = new SerializedObject(importer);
+            var normalize = serialized.FindProperty("m_Normalize");
+            if (normalize != null)
+            {
+                normalize.boolValue = false;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
+            importer.loadInBackground = isMusic;
             importer.defaultSampleSettings = new AudioImporterSampleSettings
             {
-                loadType = isWeaponShot ? AudioClipLoadType.DecompressOnLoad : AudioClipLoadType.Streaming,
-                compressionFormat = AudioCompressionFormat.Vorbis,
-                quality = isWeaponShot ? 0.7f : 0.45f,
-                sampleRateSetting = AudioSampleRateSetting.OptimizeSampleRate,
-                preloadAudioData = isWeaponShot
+                loadType = isMusic ? AudioClipLoadType.Streaming : AudioClipLoadType.DecompressOnLoad,
+                compressionFormat = AudioCompressionFormat.PCM,
+                quality = 1f,
+                sampleRateSetting = AudioSampleRateSetting.PreserveSampleRate,
+                preloadAudioData = !isMusic
             };
         }
 
         internal static bool Configure(TextureImporter importer)
         {
+            var compressionChanged = ConfigureUncompressedTexture(importer);
+            if (importer.assetPath.Contains("/Weapons/Artifacts/", System.StringComparison.Ordinal) ||
+                importer.assetPath.Contains("/WeaponEffects/", System.StringComparison.Ordinal) ||
+                importer.assetPath.Contains("/Enemies/Spirits/", System.StringComparison.Ordinal))
+            {
+                // FullRect preserves the shared animation canvas and pivot between frames.
+                var previous = new TextureImporterSettings();
+                importer.ReadTextureSettings(previous);
+                var combatSettingsChanged = importer.textureType != TextureImporterType.Sprite ||
+                    importer.spriteImportMode != SpriteImportMode.Single ||
+                    importer.spritePixelsPerUnit != 100f || importer.npotScale != TextureImporterNPOTScale.None ||
+                    !importer.alphaIsTransparency || !importer.sRGBTexture || importer.mipmapEnabled ||
+                    importer.filterMode != FilterMode.Bilinear || importer.wrapMode != TextureWrapMode.Clamp ||
+                    previous.spriteMeshType != SpriteMeshType.FullRect ||
+                    previous.spriteAlignment != (int)SpriteAlignment.Center;
+                importer.textureType = TextureImporterType.Sprite;
+                importer.spriteImportMode = SpriteImportMode.Single;
+                importer.spritePixelsPerUnit = 100f;
+                importer.spritePivot = new Vector2(0.5f, 0.5f);
+                importer.npotScale = TextureImporterNPOTScale.None;
+                importer.alphaIsTransparency = true;
+                importer.sRGBTexture = true;
+                importer.mipmapEnabled = false;
+                importer.filterMode = FilterMode.Bilinear;
+                importer.wrapMode = TextureWrapMode.Clamp;
+                var delivered = new TextureImporterSettings();
+                importer.ReadTextureSettings(delivered);
+                delivered.spriteMeshType = SpriteMeshType.FullRect;
+                delivered.spriteAlignment = (int)SpriteAlignment.Center;
+                importer.SetTextureSettings(delivered);
+                return combatSettingsChanged || compressionChanged;
+            }
             var isDirectionalHero = importer.assetPath.Contains("/Characters/hero_",
                 System.StringComparison.Ordinal);
             var isSpineTexture = importer.assetPath.Contains("/Enemies/Spine/",
@@ -48,8 +121,6 @@ namespace GunArmy.Editor
             var isThemeEnemy = importer.assetPath.Contains("/Enemies/Themes/",
                 System.StringComparison.Ordinal);
             var isWeaponAnimation = importer.assetPath.Contains("/Weapons/Animations/",
-                System.StringComparison.Ordinal);
-            var isWeaponTexture = importer.assetPath.Contains("/Weapons/",
                 System.StringComparison.Ordinal);
             var isDeliveredUi = importer.assetPath.Contains("/UI/Delivery20260918/",
                 System.StringComparison.Ordinal);
@@ -61,57 +132,22 @@ namespace GunArmy.Editor
                 System.StringComparison.Ordinal);
             var is1105UpdatedUi = importer.assetPath.Contains("/UI/Update20261105/",
                 System.StringComparison.Ordinal);
-            var is1105FullPageBackground = is1105UpdatedUi &&
-                (importer.assetPath.EndsWith("/MainInterface/main_interface_1104.png", System.StringComparison.Ordinal) ||
-                 importer.assetPath.EndsWith("/Backpack/backpack_1106.png", System.StringComparison.Ordinal) ||
-                 importer.assetPath.EndsWith("/Settings/settings_1104.png", System.StringComparison.Ordinal) ||
-                 importer.assetPath.EndsWith("/Rebirth/rebirth_1104.png", System.StringComparison.Ordinal));
-            var isUpdatedFullPageBackground = isUpdatedUi &&
-                (importer.assetPath.EndsWith("/UI_Battle/background.png", System.StringComparison.Ordinal) ||
-                 importer.assetPath.EndsWith("/UI_Profile/bg_page.png", System.StringComparison.Ordinal) ||
-                 importer.assetPath.EndsWith("/UI_Upgrade/bg_page.png", System.StringComparison.Ordinal) ||
-                 importer.assetPath.EndsWith("/UI_Leaderboard/bg_page.png", System.StringComparison.Ordinal));
-            var isHudTexture = importer.assetPath.Contains("/UI/HUD/",
+            var is1111UpdatedUi = importer.assetPath.Contains("/UI/Update20261111/",
                 System.StringComparison.Ordinal);
+            var isHudTexture = importer.assetPath.Contains("/UI/HUD/", System.StringComparison.Ordinal);
             var isMainInterfaceUi = importer.assetPath.Contains("/UI/MainInterface/",
-                System.StringComparison.Ordinal);
-            var isMainInterfaceBackground = importer.assetPath.EndsWith("/UI/MainInterface/battle_background.png",
-                System.StringComparison.Ordinal) || importer.assetPath.EndsWith("/UI/MainInterface/layout_reference.png",
-                System.StringComparison.Ordinal) || importer.assetPath.EndsWith("/UI/MainInterface/battle_background_cool_no_side_light.png",
                 System.StringComparison.Ordinal);
             var isBattleDesert = importer.assetPath.EndsWith("/Backgrounds/battle_desert.png",
                 System.StringComparison.Ordinal);
             var targetPixelsPerUnit = isThemeEnemy || isWeaponAnimation || isDeliveredUi || isUpdatedUi ||
-                isTutorialUi || isFinalAdjustmentUi || is1105UpdatedUi || isMainInterfaceUi ? 32f :
+                isTutorialUi || isFinalAdjustmentUi || is1105UpdatedUi || is1111UpdatedUi ||
+                isMainInterfaceUi ? 32f :
                 isSpineTexture ? 64f : 100f;
-            var isFinalFullPageBackground = isFinalAdjustmentUi &&
-                (importer.assetPath.EndsWith("/Battle/background.png", System.StringComparison.Ordinal) ||
-                 importer.assetPath.EndsWith("/Battle/background_mobile_defense.png", System.StringComparison.Ordinal) ||
-                 importer.assetPath.EndsWith("/Battle/background_mobile_defense_v2.png", System.StringComparison.Ordinal) ||
-                 importer.assetPath.EndsWith("/Battle/background_mobile_defense_chibi_720x1400.png", System.StringComparison.Ordinal) ||
-                 importer.assetPath.EndsWith("/Battle/background_fresh_chibi_720x1400.png", System.StringComparison.Ordinal));
-            var isOptimizedUi = isDeliveredUi || isUpdatedUi || isTutorialUi || isFinalAdjustmentUi ||
-                is1105UpdatedUi || isHudTexture || isMainInterfaceUi;
-            var isCompactLegacyUi = isDeliveredUi || isUpdatedUi;
-            var isOptimizedWeapon = isWeaponTexture;
-            // Keep runtime UI textures compact so the Douyin data package stays
-            // within the upload limit. Monster and Spine textures keep their
-            // existing import rules below and are intentionally not resized here.
-            // 20261029 Douyin size pass.
-            var targetMaxSize = isOptimizedWeapon ? 512 : isMainInterfaceBackground ||
-                isUpdatedFullPageBackground || isFinalFullPageBackground || is1105FullPageBackground ? 1024 : isCompactLegacyUi ? 256 : isOptimizedUi ? 512 :
-                isThemeEnemy || isWeaponAnimation || isSpineTexture ? 1024 :
-                importer.assetPath.Contains("/Backgrounds/") ||
-                importer.assetPath.Contains("/Weapons/References/") ? 1024 : 512;
             var targetFilterMode = isDirectionalHero || isSpineTexture || isThemeEnemy || isWeaponAnimation ||
                 isDeliveredUi || isUpdatedUi || isTutorialUi || isFinalAdjustmentUi || is1105UpdatedUi ||
-                isHudTexture || isMainInterfaceUi || isBattleDesert
+                is1111UpdatedUi || isHudTexture || isMainInterfaceUi || isBattleDesert
                 ? FilterMode.Point
                 : FilterMode.Bilinear;
-            // Keep UI textures within the Douyin package cap while preserving sprite geometry.
-            var targetCompression = isOptimizedUi || isOptimizedWeapon ? TextureImporterCompression.Compressed : TextureImporterCompression.CompressedHQ;
-            var targetCrunchedCompression = isOptimizedUi || isOptimizedWeapon;
-            var targetCompressionQuality = isOptimizedUi || isOptimizedWeapon ? 10 : 50;
             var targetTextureType = isSpineTexture ? TextureImporterType.Default : TextureImporterType.Sprite;
             var targetSpriteMeshType = isWeaponAnimation ? SpriteMeshType.Tight : SpriteMeshType.FullRect;
             var targetBorder = isDeliveredUi || isUpdatedUi || isFinalAdjustmentUi
@@ -123,22 +159,23 @@ namespace GunArmy.Editor
                 (!isSpineTexture && textureSettings.spriteMeshType != targetSpriteMeshType) ||
                 importer.npotScale != TextureImporterNPOTScale.None ||
                 !importer.alphaIsTransparency || !importer.sRGBTexture || importer.mipmapEnabled ||
-                importer.maxTextureSize != targetMaxSize ||
                 (!isSpineTexture && importer.spritePixelsPerUnit != targetPixelsPerUnit) ||
                 importer.filterMode != targetFilterMode ||
                 importer.wrapMode != TextureWrapMode.Clamp ||
-                importer.textureCompression != targetCompression ||
-                importer.crunchedCompression != targetCrunchedCompression ||
-                importer.compressionQuality != targetCompressionQuality ||
                 ((isDeliveredUi || isUpdatedUi || isFinalAdjustmentUi) && importer.spriteBorder != targetBorder);
 
+            if (!isSpineTexture)
+            {
+                textureSettings.spriteMeshType = targetSpriteMeshType;
+                // Apply the old settings snapshot before setting the desired type/mode.
+                // Otherwise SetTextureSettings restores Default/None for new textures.
+                importer.SetTextureSettings(textureSettings);
+            }
             importer.textureType = targetTextureType;
             if (!isSpineTexture)
             {
                 importer.spriteImportMode = SpriteImportMode.Single;
                 importer.spritePixelsPerUnit = targetPixelsPerUnit;
-                textureSettings.spriteMeshType = targetSpriteMeshType;
-                importer.SetTextureSettings(textureSettings);
             }
             importer.npotScale = TextureImporterNPOTScale.None;
             importer.alphaIsTransparency = true;
@@ -146,12 +183,8 @@ namespace GunArmy.Editor
             importer.mipmapEnabled = false;
             importer.filterMode = targetFilterMode;
             importer.wrapMode = TextureWrapMode.Clamp;
-            importer.maxTextureSize = targetMaxSize;
-            importer.textureCompression = targetCompression;
-            importer.crunchedCompression = targetCrunchedCompression;
-            importer.compressionQuality = targetCompressionQuality;
             if (isDeliveredUi || isUpdatedUi || isFinalAdjustmentUi) importer.spriteBorder = targetBorder;
-            return changed;
+            return changed || compressionChanged;
         }
 
         private static Vector4 GetDeliveredBorder(string path)
@@ -217,3 +250,4 @@ namespace GunArmy.Editor
         }
     }
 }
+

@@ -1,4 +1,3 @@
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -57,12 +56,25 @@ namespace GunArmy
         private static Sprite chest;
         private static Sprite battleDesert;
         private static Sprite update20261105MainInterface;
-        private static readonly Sprite[] update20261105BackpackParts = new Sprite[15];
+        private static readonly Sprite[] update20261105BackpackParts = new Sprite[18];
         private static Sprite update20261105Settings;
-        private static Sprite update20261105Rebirth;
+        private static Sprite update20261105VibrationCheck;
         private static Sprite update20261105SettingsClose;
-        private static Sprite update20261105ArtifactSword;
         private static Sprite offlineReward1110;
+        private static Sprite openBagPanel;
+        private static Sprite openBagStarPlaque;
+        private static Sprite openBagDivider;
+        private static Sprite openBagBag;
+        private static Sprite openBagSparkle;
+        private static Sprite openBagAdCard;
+        private static Sprite openBagAdFilm;
+        private static Sprite openBagAutoBuyBanner;
+        private static Sprite openBagCoinStack;
+        private static Sprite openBagClose;
+        private static Sprite openBagPropLantern;
+        private static Sprite openBagPropStoneLantern;
+        private static Sprite openBagPropPlant;
+        private static Sprite openBagPropPlantTall;
         private static Sprite mainInterfaceInfoBar;
         private static readonly Sprite[] mainInterfaceInfoIcons = new Sprite[4];
         private static readonly Sprite[] mainInterfaceButtons = new Sprite[3];
@@ -116,7 +128,8 @@ namespace GunArmy
             new Vector4(0.006494f, 0.074074f, 0.876623f, 0.906250f)
         };
 
-        public static Sprite Player => Load(ref player, "GunArmyArt/Characters/player");
+        // Personal player characters were removed; keep this legacy optional accessor quiet.
+        public static Sprite Player => Resources.Load<Sprite>("GunArmyArt/Characters/player");
         public static Sprite GetHero(GunArmyCharacter character, GunArmyFacing facing = GunArmyFacing.Front)
         {
             var characterIndex = (int)character;
@@ -145,23 +158,59 @@ namespace GunArmy
             if (sprites == null || sprites.Length == 0) return Player;
             return sprites[Mathf.Clamp((int)facing, 0, sprites.Length - 1)];
         }
-        public static Sprite Coin => Load(ref coin, "GunArmyArt/Items/coin");
-        public static Sprite Chest => Load(ref chest, "GunArmyArt/Items/chest");
-        public static Sprite BattleDesert => Load(ref battleDesert,
-            "GunArmyArt/UI/MainInterface/battle_background_cool_no_side_light");
+        public static Sprite Coin => OpenBagCoinStack;
+        private static readonly Sprite[] bulletArtwork = new Sprite[5];
+        // Delivered projectile forms: arc, flame, focused light, ring, spirit diamond.
+        // Indexed by the artifact catalog, independently of legacy gun traits and save IDs.
+        private static readonly int[] artifactBulletForms =
+        {
+            0, 4, 0, 3, 3, 0, 4, 0, 2, 3,
+            3, 3, 0, 0, 0, 2, 4, 2, 1, 4,
+            3, 1, 4, 4, 1, 1, 3, 0, 3, 1,
+            1, 3, 3, 4, 4, 2, 3, 4, 4, 0
+        };
+
+        public static int BulletArtworkIndex(WeaponType type)
+        {
+            return artifactBulletForms[GunArmyArtifactArt.CatalogIndex(type)];
+        }
+
+        public static float BulletArtworkSize(WeaponType type)
+        {
+            var index = BulletArtworkIndex(type);
+            return index == 0 ? .58f : index == 3 ? .46f : index == 4 ? .40f : .42f;
+        }
+
+        public static Sprite BulletArtwork(WeaponType type)
+        {
+            var index = BulletArtworkIndex(type);
+            return Load(ref bulletArtwork[index], $"GunArmyArt/Projectiles/shot_{index + 1}");
+        }
+
+        private static readonly Sprite[] coinDropFrames = new Sprite[8];
+        public const float CoinDropFrameDuration = .06f;
+        public static Sprite CoinDropFrame(int frame)
+        {
+            frame = Mathf.Clamp(frame, 0, coinDropFrames.Length - 1);
+            return Load(ref coinDropFrames[frame], $"GunArmyArt/CoinDrop1117/frame_{frame + 1:00}");
+        }
+        public static Sprite Chest => OpenBagBag;
+        public static Sprite BattleDesert => Update20261105MainInterface;
         public static Sprite Update20261105MainInterface => Load(ref update20261105MainInterface,
-            "GunArmyArt/UI/Update20261105/MainInterface/main_interface_1104");
+            "GunArmyArt/UI/NewVersion/Map/map");
         public static Sprite GetUpdate20261105BackpackPart(int index)
         {
             string[] names =
             {
                 "backpack_header", "backpack_equipped_panel", "backpack_catalog_panel",
                 "backpack_cell_frame", "backpack_capacity_frame", "backpack_filter_menu",
-                "backpack_equip_actions_frame", "backpack_section_icon", "backpack_star",
-                "backpack_check", "backpack_section_label", "backpack_button_filter",
-                "backpack_button_equip", "backpack_button_info", "backpack_button_remove"
+                "backpack_cell_frame", "backpack_section_icon", "backpack_star",
+                null, "backpack_section_label", "backpack_button_filter",
+                "backpack_button_equip", "backpack_button_info", "backpack_button_remove",
+                "backpack_page_previous", "backpack_page_next", "backpack_page_frame"
             };
             if (index < 0 || index >= names.Length) return null;
+            if (index == 9) return Update20261105VibrationCheck;
             if (update20261105BackpackParts[index] == null)
                 update20261105BackpackParts[index] = Resources.Load<Sprite>(
                     "GunArmyArt/UI/Update20261105/BackpackParts/" + names[index]);
@@ -169,14 +218,42 @@ namespace GunArmy
         }
         public static Sprite Update20261105Settings => Load(ref update20261105Settings,
             "GunArmyArt/UI/Update20261105/Settings/settings_1104");
-        public static Sprite Update20261105Rebirth => Load(ref update20261105Rebirth,
-            "GunArmyArt/UI/Update20261105/Rebirth/rebirth_1104");
+        public static Sprite Update20261105VibrationCheck => Load(ref update20261105VibrationCheck,
+            "GunArmyArt/UI/Update20261105/Settings/vibration_check");
         public static Sprite Update20261105SettingsClose => Load(ref update20261105SettingsClose,
             "GunArmyArt/UI/Update20261105/SourceInterface/Settings/关闭");
-        public static Sprite Update20261105ArtifactSword => Load(ref update20261105ArtifactSword,
-            "GunArmyArt/UI/Update20261105/SourceInterface/MainInterface/剑");
         public static Sprite OfflineReward1110 => Load(ref offlineReward1110,
             "GunArmyArt/UI/Update20261105/OfflineReward/offline_reward_1110");
+        // 1111 交付：开袋界面（替换旧开箱弹窗）。星形沿用背包星图，避免重复进包。
+        public static Sprite OpenBagPanel => Load(ref openBagPanel,
+            "GunArmyArt/UI/Update20261111/OpenBag/panel");
+        public static Sprite OpenBagStarPlaque => Load(ref openBagStarPlaque,
+            "GunArmyArt/UI/Update20261111/OpenBag/star_plaque");
+        public static Sprite OpenBagDivider => Load(ref openBagDivider,
+            "GunArmyArt/UI/Update20261111/OpenBag/divider");
+        public static Sprite OpenBagBag => Load(ref openBagBag,
+            "GunArmyArt/UI/Update20261111/OpenBag/bag");
+        public static Sprite OpenBagSparkle => Load(ref openBagSparkle,
+            "GunArmyArt/UI/Update20261111/OpenBag/sparkle");
+        public static Sprite OpenBagAdCard => Load(ref openBagAdCard,
+            "GunArmyArt/UI/Update20261111/OpenBag/ad_card");
+        public static Sprite OpenBagAdFilm => Load(ref openBagAdFilm,
+            "GunArmyArt/UI/Update20261111/OpenBag/ad_film");
+        public static Sprite OpenBagAutoBuyBanner => Load(ref openBagAutoBuyBanner,
+            "GunArmyArt/UI/Update20261111/OpenBag/auto_buy_banner");
+        public static Sprite OpenBagCoinStack => Load(ref openBagCoinStack,
+            "GunArmyArt/UI/Update20261111/OpenBag/coin_stack");
+        public static Sprite OpenBagClose => Load(ref openBagClose,
+            "GunArmyArt/UI/Update20261111/OpenBag/close_button");
+        public static Sprite OpenBagPropLantern => Load(ref openBagPropLantern,
+            "GunArmyArt/UI/Update20261111/OpenBag/prop_lantern");
+        public static Sprite OpenBagPropStoneLantern => Load(ref openBagPropStoneLantern,
+            "GunArmyArt/UI/Update20261111/OpenBag/prop_stone_lantern");
+        public static Sprite OpenBagPropPlant => Load(ref openBagPropPlant,
+            "GunArmyArt/UI/Update20261111/OpenBag/prop_plant");
+        public static Sprite OpenBagPropPlantTall => Load(ref openBagPropPlantTall,
+            "GunArmyArt/UI/Update20261111/OpenBag/prop_plant_tall");
+        public static Sprite OpenBagStar => GetUpdate20261105BackpackPart(8);
         public static Sprite MainInterfaceInfoBar => Load(ref mainInterfaceInfoBar,
             "GunArmyArt/UI/MainInterface/info_bar_background");
         public static Sprite MainInterfaceStageIcon => LoadMainInterfaceIcon(0, "icon_stage_flag");
@@ -300,153 +377,19 @@ namespace GunArmy
             return null;
         }
 
-        public static Sprite GetWeapon(WeaponType type)
-        {
-            var index = (int)type;
-            if (index < 0 || index >= weaponSprites.Length) return null;
-            if (weaponSprites[index] != null)
-            {
-                return weaponSprites[index];
-            }
-
-            Sprite sprite = GetWeaponFrame(type, 0);
-            if (sprite != null)
-            {
-                weaponSprites[index] = sprite;
-                return sprite;
-            }
-
-            weaponSprites[index] = sprite;
-            return sprite;
-        }
-
-        // The three delivered PNGs are independent sprites; load only frames that are actually needed.
-        public static Sprite GetWeaponFrame(WeaponType type, int frameIndex)
-        {
-            var typeIndex = (int)type;
-            if (typeIndex < 0 || typeIndex >= weaponSprites.Length || frameIndex < 0 || frameIndex > 2)
-                return null;
-            if (weaponAnimationLoaded[typeIndex, frameIndex])
-                return weaponAnimationSprites[typeIndex, frameIndex];
-
-            weaponAnimationLoaded[typeIndex, frameIndex] = true;
-            var catalogIndex = -1;
-            for (var index = 0; index < WeaponCatalog.All.Length; index++)
-            {
-                if (WeaponCatalog.All[index].Type != type) continue;
-                catalogIndex = index;
-                break;
-            }
-            if (catalogIndex < 0) return null;
-
-            var folder = $"{catalogIndex + 1:00}{WeaponCatalog.All[catalogIndex].DisplayName}";
-            var frameName = frameIndex == 0 ? "帧01待机" : frameIndex == 1 ? "帧02开火后坐" : "帧03回弹恢复";
-            var path = $"GunArmyArt/Weapons/Animations/{folder}/{frameName}";
-            var sprite = Resources.Load<Sprite>(path);
-            weaponAnimationSprites[typeIndex, frameIndex] = sprite;
-            return sprite;
-        }
-
-        public static Sprite GetWeaponReference(WeaponType type)
-        {
-            return GetWeaponFrame(type, 0);
-        }
-
-        public static bool WeaponArtworkFacesLeft(WeaponType type)
-        {
-            return type == WeaponType.RpdRifle ||
-                type == WeaponType.CombatShotgun ||
-                type == WeaponType.Minigun ||
-                type == WeaponType.AtomicBlaster ||
-                type == WeaponType.M2Browning;
-        }
-
-        public static float WeaponArtworkBarrelAngle(WeaponType type)
-        {
-            switch (type)
-            {
-                case WeaponType.Pistol: return 95f;
-                case WeaponType.MachinePistol: return 150f;
-                case WeaponType.SubmachineGun: return 160f;
-                case WeaponType.Rifle: return 144f;
-                case WeaponType.Shotgun: return 144f;
-                default: return 0f;
-            }
-        }
-
-        public static float WeaponArtworkAimCorrection(WeaponType type, bool facingLeft)
-        {
-            var barrelAngle = WeaponArtworkBarrelAngle(type);
-            return facingLeft ? barrelAngle : -barrelAngle;
-        }
-
+        public static Sprite GetWeapon(WeaponType type) => GunArmyArtifactArt.WeaponFrame(type, 0);
+        public static Sprite GetWeaponFrame(WeaponType type, int frameIndex) =>
+            GunArmyArtifactArt.WeaponFrame(type, frameIndex);
+        public static Sprite GetWeaponReference(WeaponType type) => GunArmyArtifactArt.WeaponIdle(type);
+        public static bool WeaponArtworkFacesLeft(WeaponType type) => false;
+        // Delivered attack frames point up/right; static inventory art keeps its source orientation.
+        public static float WeaponArtworkBarrelAngle(WeaponType type) =>
+            GunArmyArtifactArt.AttackFrameCounts[GunArmyArtifactArt.CatalogIndex(type)] > 0 ? 65f : 225f;
+        public static float WeaponArtworkAimCorrection(WeaponType type, bool facingLeft) =>
+            facingLeft ? WeaponArtworkBarrelAngle(type) : -WeaponArtworkBarrelAngle(type);
         public static bool TryGetWeaponVisibleBounds(WeaponType type, Sprite sprite,
-            out Vector2 minimum, out Vector2 maximum)
-        {
-            minimum = Vector2.zero;
-            maximum = Vector2.zero;
-            if (sprite == null || sprite != GetWeaponFrame(type, 0)) return false;
-
-            var catalogIndex = -1;
-            for (var index = 0; index < WeaponCatalog.All.Length; index++)
-            {
-                if (WeaponCatalog.All[index].Type != type) continue;
-                catalogIndex = index;
-                break;
-            }
-            if (catalogIndex < 0 || catalogIndex >= WeaponVisibleRectsByCatalog.Length ||
-                sprite.pixelsPerUnit <= 0.001f) return false;
-
-            var normalized = WeaponVisibleRectsByCatalog[catalogIndex];
-            var spriteSize = sprite.rect.size;
-            var pixelsPerUnit = sprite.pixelsPerUnit;
-            minimum = new Vector2(normalized.x * spriteSize.x - sprite.pivot.x,
-                normalized.y * spriteSize.y - sprite.pivot.y) / pixelsPerUnit;
-            maximum = new Vector2(normalized.z * spriteSize.x - sprite.pivot.x,
-                normalized.w * spriteSize.y - sprite.pivot.y) / pixelsPerUnit;
-            return maximum.x > minimum.x && maximum.y > minimum.y;
-        }
-
-        public static void Prewarm()
-        {
-            _ = Player;
-            _ = GetHero(GunArmyCharacter.Male);
-            _ = GetHero(GunArmyCharacter.Female);
-            _ = Coin;
-            _ = Chest;
-            // Weapon art is intentionally lazy: the 40 high-resolution sets should not all load at startup.
-        }
-
-        public static IEnumerator PreloadLevelRangeAsync(int firstLevel, int lastLevel)
-        {
-            var spineNames = new HashSet<string>();
-            var spritePaths = new HashSet<string>();
-            firstLevel = Mathf.Max(1, firstLevel);
-            lastLevel = Mathf.Max(firstLevel, lastLevel);
-            for (var level = firstLevel; level <= lastLevel; level++)
-            {
-                var theme = GetEnemyTheme(level);
-                AddNormalEnemyPreloadKeys(theme, spineNames, spritePaths);
-                if (level % 20 == 0)
-                {
-                    AddBossEnemyPreloadKey(theme, level % 40 == 0, spineNames, spritePaths);
-                }
-            }
-
-            foreach (var skeletonName in spineNames)
-            {
-                yield return GunArmySpineEnemyView.PreloadAsync(skeletonName);
-            }
-
-            foreach (var relativePath in spritePaths)
-            {
-                if (themedEnemySprites.ContainsKey(relativePath)) continue;
-                var request = Resources.LoadAsync<Sprite>("GunArmyArt/Enemies/Themes/" + relativePath);
-                yield return request;
-                themedEnemySprites[relativePath] = request.asset as Sprite;
-                yield return null;
-            }
-        }
+            out Vector2 minimum, out Vector2 maximum) =>
+            GunArmyArtifactArt.TryBounds(type, sprite, out minimum, out maximum);
 
         private static void AddNormalEnemyPreloadKeys(GunArmyEnemyTheme theme, HashSet<string> spineNames,
             HashSet<string> spritePaths)
@@ -567,3 +510,4 @@ namespace GunArmy
         }
     }
 }
+

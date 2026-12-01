@@ -5,7 +5,8 @@
    "packOptions": {
     "ignore": [
       { "type": "folder", "value": "native" },
-      { "type": "folder", "value": "__MACOSX" }
+      { "type": "folder", "value": "__MACOSX" },
+      { "type": "file", "value": "webgl.symbols.json" }
     ]
   }
 }

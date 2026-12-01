@@ -68,7 +68,7 @@ namespace GunArmy.Editor
         }
 
         [MenuItem("GunArmy/Package DouYin Folder as Zip")]
-        private static void PackageCurrentDouyinFolder()
+        public static void PackageCurrentDouyinFolder()
         {
             var projectRoot = Directory.GetParent(Application.dataPath)?.FullName;
             if (!string.IsNullOrEmpty(projectRoot))
@@ -81,6 +81,7 @@ namespace GunArmy.Editor
 
         private static void PatchDouyinFramework(string packageDirectory)
         {
+            ApplyLoadingPage(packageDirectory);
             var frameworkPath = Path.Combine(packageDirectory, "webgl.framework.js");
             if (!File.Exists(frameworkPath))
                 return;
@@ -93,6 +94,45 @@ namespace GunArmy.Editor
 
             File.WriteAllText(frameworkPath, source.Replace(original, replacement), new UTF8Encoding(false));
             Debug.Log($"[GunArmy] Patched orientation lock compatibility: {frameworkPath}");
+        }
+
+        internal static string LoadingArtworkPath => Path.GetFullPath(Path.Combine(Application.dataPath,
+            "../../../美术尺寸更正版/UI/NewVersion/Loading/loading_adaptive_720x1560.jpg"));
+
+        private static void ApplyLoadingPage(string packageDirectory)
+        {
+            var gamePath = Path.Combine(packageDirectory, "game.js");
+            if (!File.Exists(gamePath)) return;
+            var script = Path.Combine(Application.dataPath, "GunArmy/Platform/Douyin/loading_page_config.js");
+            var artwork = LoadingArtworkPath;
+            if (!File.Exists(script))
+                throw new BuildFailedException("Missing GunArmy loading-page script: " + script);
+            if (!File.Exists(artwork))
+                throw new BuildFailedException("缺少抖音专用加载图：" + artwork);
+            const string marker = "Object.assign(managerConfig, require('./gunarmy-loading.js')(scaleMode));";
+            const string hook = "const gameManager = new UnityManager(canvas, managerConfig, unityNamespace);";
+            var source = File.ReadAllText(gamePath);
+            if (!source.Contains(marker))
+            {
+                if (!source.Contains(hook))
+                    throw new BuildFailedException("TTSDK game.js startup hook changed; loading page was not patched.");
+                source = source.Replace(hook, marker + "\n  " + hook);
+                File.WriteAllText(gamePath, source, new UTF8Encoding(false));
+            }
+            // The project loading configuration replaces the SDK background and hides its icon.
+            var startup = File.ReadAllText(gamePath)
+                .Replace("images/background.png", "images/loading_weapon_throwing.jpg")
+                .Replace("images/unity_logo.png", "images/loading_weapon_throwing.jpg")
+                .Replace("images/map_720x1600.jpg", "images/loading_weapon_throwing.jpg");
+            File.WriteAllText(gamePath, startup, new UTF8Encoding(false));
+            Directory.CreateDirectory(Path.Combine(packageDirectory, "images"));
+            File.Delete(Path.Combine(packageDirectory, "images/background.png"));
+            File.Delete(Path.Combine(packageDirectory, "images/unity_logo.png"));
+            File.Delete(Path.Combine(packageDirectory, "images/map_720x1600.jpg"));
+            File.Delete(Path.Combine(packageDirectory, "images/loading_weapon_throwing.png"));
+            File.Copy(script, Path.Combine(packageDirectory, "gunarmy-loading.js"), true);
+            File.Copy(artwork, Path.Combine(packageDirectory, "images/loading_weapon_throwing.jpg"), true);
+            Debug.Log("[GunArmy] Dedicated Douyin loading page applied: " + packageDirectory);
         }
 
         private static void CreateDouyinZip(string buildRoot)
@@ -114,9 +154,12 @@ namespace GunArmy.Editor
                 foreach (var sourceFile in Directory.EnumerateFiles(packageDirectory, "*", SearchOption.AllDirectories))
                 {
                     var relativePath = sourceFile.Substring(packageDirectory.Length)
-                        .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                        .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                        .Replace(Path.DirectorySeparatorChar, '/');
                     // Symbols are editor diagnostics and are not referenced by game.json/game.js.
                     if (string.Equals(relativePath, "webgl.symbols.json", StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (string.Equals(relativePath, "images/loading_weapon_throwing.png", StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     var entry = archive.CreateEntry(relativePath,

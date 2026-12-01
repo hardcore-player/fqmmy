@@ -11,6 +11,7 @@ namespace GunArmy
         private static Sprite squareSprite;
         private static Sprite shadowSprite;
         private static Sprite circleSprite;
+        private static Sprite roundedRectSprite;
 
         public static GameObject CreateBlock(
             string name,
@@ -269,6 +270,50 @@ namespace GunArmy
             circleSprite = Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), size);
             circleSprite.name = "GunArmy Runtime Circle";
             return circleSprite;
+        }
+
+        // 9-sliced rounded rectangle used by the open-bag experience bar, stat boxes
+        // and rarity pill. The sprite is tiny (64 px) and costs no package space
+        // because it is generated at runtime.
+        public static Sprite GetRoundedRectSprite()
+        {
+            if (roundedRectSprite != null)
+            {
+                return roundedRectSprite;
+            }
+
+            const int size = 64;
+            const float radius = 20f;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = "GunArmy Runtime Rounded Rect",
+                filterMode = FilterMode.Bilinear,
+                wrapMode = TextureWrapMode.Clamp
+            };
+            for (var y = 0; y < size; y++)
+            {
+                for (var x = 0; x < size; x++)
+                {
+                    var px = x + 0.5f;
+                    var py = y + 0.5f;
+                    var dx = Mathf.Max(0f, Mathf.Max(radius - px, px - (size - radius)));
+                    var dy = Mathf.Max(0f, Mathf.Max(radius - py, py - (size - radius)));
+                    var distance = Mathf.Sqrt(dx * dx + dy * dy);
+                    var alpha = Mathf.Clamp01(radius - distance + 0.5f);
+                    texture.SetPixel(x, y, new Color(1f, 1f, 1f, alpha));
+                }
+            }
+            texture.Apply();
+            roundedRectSprite = Sprite.Create(
+                texture,
+                new Rect(0f, 0f, size, size),
+                new Vector2(0.5f, 0.5f),
+                size,
+                0,
+                SpriteMeshType.FullRect,
+                new Vector4(radius, radius, radius, radius));
+            roundedRectSprite.name = "GunArmy Runtime Rounded Rect";
+            return roundedRectSprite;
         }
     }
 }

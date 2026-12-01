@@ -29,6 +29,33 @@ namespace GunArmy
         public const int MaximumOfflineHours = 24;
         public const long ChestMakeupDifferenceMinimum = 50000L;
         public const long ShareRewardMinimum = 10000L;
+        public const long SubscriptionRewardCoins = 100000L;
+        public const long EntryRewardCoins = 100000L;
+
+        private static readonly (int Minutes, long BaseCoins, int RebirthPercent)[] OnlineRewardTiers =
+        {
+            (2, 1000L, 10),
+            (5, 1500L, 15),
+            (10, 2000L, 20),
+            (20, 3000L, 25),
+            (30, 4000L, 30),
+            (45, 5000L, 35),
+            (60, 6000L, 40)
+        };
+
+        public static int OnlineRewardTierCount => OnlineRewardTiers.Length;
+
+        public static (int Minutes, long Coins) OnlineRewardTier(int index, long rebirthCoins)
+        {
+            var tier = OnlineRewardTiers[index];
+            var bonus = decimal.Floor(Math.Max(0L, rebirthCoins) * (decimal)tier.RebirthPercent / 100m);
+            return (tier.Minutes, ClampCoins(tier.BaseCoins + bonus));
+        }
+
+        public static long OnlineRewardRebirthBasis(GunArmySaveData data)
+        {
+            return data == null ? 0L : RebirthReward(Math.Max(21, data.HighestWave), data);
+        }
 
         // Rows are luck 0-4, 5-9, ... 35-39, 40+; columns follow WeaponRarity.
         private static readonly float[,] RarityWeights =
@@ -270,7 +297,7 @@ namespace GunArmy
         {
             switch (trait)
             {
-                case WeaponTrait.Cone: return "扇形散射";
+                case WeaponTrait.Cone: return "集中射击";
                 case WeaponTrait.RapidFire: return "高速连射";
                 case WeaponTrait.Piercing: return "穿透";
                 case WeaponTrait.AreaDamage: return "范围伤害";

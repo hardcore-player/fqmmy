@@ -119,6 +119,12 @@ namespace GunArmy
                 return;
             }
 
+            if (GunArmyGame.Instance.IsBattleInputBlocked)
+            {
+                joystickFingerId = -1;
+                JoystickInput = Vector2.zero;
+                return;
+            }
             Move();
         }
 
@@ -289,10 +295,6 @@ namespace GunArmy
                     levelMultiplier,
                     progress.Quality);
             }
-            GunArmyMuzzleFlash.Spawn(
-                (Vector2)transform.position + direction * 0.88f,
-                direction,
-                weapon.Color);
         }
 
         public void Equip(WeaponData weapon, WeaponQuality quality = WeaponQuality.Normal)
@@ -349,16 +351,25 @@ namespace GunArmy
 
         private float moveSpeed;
         private float baseMoveSpeed;
+        private bool followsScheduledRoute;
+        private float spawnBottomOffset;
+        private float distanceTravelled;
         private float flashTimer;
+        private const float HitFlashDuration = .12f;
+        private static readonly int HitFlashId = Shader.PropertyToID("_HitFlash");
+        private static Material hitFlashMaterial;
+        private MaterialPropertyBlock hitFlashProperties;
         private Color baseColor;
         private Color renderColor;
         private SpriteRenderer bodyRenderer;
-        private GunArmySpineEnemyView spineView;
         private GunArmyVisualPulse visualPulse;
         private GameObject healthBarRoot;
         private Transform healthBarFill;
         private float healthBarWidth;
         private float healthBarDisplayTimer;
+        private int spiritKind;
+        private int movementFrame;
+        private float movementFrameTimer;
         private bool isDying;
         public static GunArmyEnemy Spawn(
             Vector2 position,
@@ -405,71 +416,48 @@ namespace GunArmy
                 ? 2.05f * 0.65f
                 : baseSpeed * Mathf.Lerp(1f, 1.18f, difficultyMultiplier - 1f);
             enemy.moveSpeed = enemy.baseMoveSpeed * GlobalMoveSpeedMultiplier;
+            enemy.followsScheduledRoute = false;
+            enemy.distanceTravelled = 0f;
             enemy.HitRadius = displaySize * 0.52f;
             enemyObject.transform.position = GunArmyGame.ClampEnemyToRoad(position, enemy.HitRadius);
             enemy.flashTimer = 0f;
             enemy.baseColor = color;
             enemy.isDying = false;
             enemy.bodyRenderer = enemyObject.GetComponent<SpriteRenderer>();
-            var spineResourceName = string.Empty;
-            var isBoss2 = balanceClass == GunArmyEnemyBalanceClass.Boss2;
-            var isBoss = type == EnemyType.Boss;
-            var themedArtwork = GunArmyArt.GetThemedEnemy(
-                enemy.Theme, isBoss, isBoss2,
-                variantSeed == int.MinValue ? enemyObject.GetInstanceID() : variantSeed,
-                out spineResourceName);
-            var spineReady = false;
-            if (!string.IsNullOrEmpty(spineResourceName))
-            {
-                if (enemy.spineView == null)
-                {
-                    enemy.spineView = enemyObject.GetComponent<GunArmySpineEnemyView>();
-                    if (enemy.spineView == null)
-                    {
-                        enemy.spineView = enemyObject.AddComponent<GunArmySpineEnemyView>();
-                    }
-                }
-                // A pooled enemy may still hold the previous theme's Spine child. Hide it
-                // before configuring the requested art so a failed load can never expose it.
-                enemy.spineView.Deactivate();
-                spineReady = enemy.spineView.Configure(spineResourceName, displaySize * 1.65f, 5);
-                var fallbackSpine = GunArmyArt.GetFallbackEnemySpine(enemy.Theme, isBoss);
-                if (!spineReady && !string.IsNullOrEmpty(fallbackSpine) &&
-                    spineResourceName != fallbackSpine)
-                {
-                    spineReady = enemy.spineView.Configure(fallbackSpine, displaySize * 1.65f, 5);
-                }
-            }
-            else if (enemy.spineView != null)
-            {
-                enemy.spineView.Deactivate();
-            }
-
-            enemy.bodyRenderer.enabled = !spineReady;
-            if (spineReady)
-            {
-                enemy.renderColor = Color.white;
-                enemy.bodyRenderer.sprite = null;
-            }
-            else
-            {
-                var artTint = Color.white;
-                var deliveredArtworkReady = themedArtwork != null && GunArmyVisuals.ApplyArtwork(
-                    enemyObject, themedArtwork, displaySize * 1.25f, artTint);
-                enemy.renderColor = deliveredArtworkReady ? artTint : Color.clear;
-                enemy.bodyRenderer.enabled = deliveredArtworkReady;
-                enemy.bodyRenderer.color = enemy.renderColor;
-            }
+            // Every spawn draws independently from all ten delivered spirits.
+            enemy.spiritKind = Random.Range(0, GunArmyArtifactArt.EnemyNames.Length);
+            enemy.movementFrame = 0;
+            enemy.movementFrameTimer = GunArmyArtifactArt.EnemyFrameDuration(enemy.spiritKind, enemy.movementFrame);
+            enemyObject.name = GunArmyArtifactArt.EnemyNames[enemy.spiritKind];
+            enemy.bodyRenderer.flipX = false;
+            enemy.bodyRenderer.flipY = false;
+            enemy.bodyRenderer.enabled = true;
+            enemy.renderColor = Color.white;
+            GunArmyVisuals.ApplyArtwork(enemyObject,
+                GunArmyArtifactArt.EnemyFrame(enemy.spiritKind, enemy.movementFrame), displaySize * 1.25f, Color.white);
+            enemy.ConfigureHitFlash();
             enemy.ConfigureHealthBar(displaySize);
             enemy.visualPulse = enemyObject.GetComponent<GunArmyVisualPulse>();
             if (enemy.visualPulse == null)
             {
                 enemy.visualPulse = enemyObject.AddComponent<GunArmyVisualPulse>();
             }
-            enemy.visualPulse.Configure(0.035f, 5f);
+            enemy.visualPulse.Configure(0f, 5f);
             GunArmyVisuals.EnsureShadow(enemyObject.transform, displaySize * 0.88f, displaySize * 0.3f, -displaySize * 0.43f, 4);
             Active.Add(enemy);
             return enemy;
+        }
+
+        internal void AlignAboveViewport(Camera camera)
+        {
+            // Spawn and pool reuse have already set the current sprite, scale and shadow.
+            var shadow = transform.Find("Ground Shadow").GetComponent<SpriteRenderer>();
+            float bottom = Mathf.Min(bodyRenderer.bounds.min.y, shadow.bounds.min.y);
+            var top = camera.ViewportToWorldPoint(new Vector3(.5f, 1f, transform.position.z - camera.transform.position.z));
+            float pixelHeight = 2f * camera.orthographicSize / camera.pixelHeight;
+            spawnBottomOffset = transform.position.y - bottom;
+            transform.position += Vector3.up * (top.y + pixelHeight - bottom);
+            followsScheduledRoute = true;
         }
 
         private void ConfigureHealthBar(float size)
@@ -552,7 +540,14 @@ namespace GunArmy
                 return;
             }
 
-            UpdateHitFeedback();
+            movementFrameTimer -= Time.deltaTime;
+            while (movementFrameTimer <= 0f)
+            {
+                movementFrame = (movementFrame + 1) % 6;
+                movementFrameTimer += GunArmyArtifactArt.EnemyFrameDuration(spiritKind, movementFrame);
+                bodyRenderer.sprite = GunArmyArtifactArt.EnemyFrame(spiritKind, movementFrame);
+            }
+            UpdateHitFeedback(Time.deltaTime);
             if (healthBarDisplayTimer > 0f)
             {
                 healthBarDisplayTimer -= Time.deltaTime;
@@ -562,55 +557,97 @@ namespace GunArmy
                 }
             }
             var game = GunArmyGame.Instance;
-            var delta = game.BasePosition - (Vector2)transform.position;
-            if (Mathf.Abs(delta.x) > 0.05f)
-            {
-                if (spineView != null && spineView.IsReady)
-                {
-                    spineView.SetFacing(delta.x);
-                }
-                else
-                {
-                    bodyRenderer.flipX = delta.x < 0f;
-                }
-            }
-            if (game.HasEnemyCrossedWarningLine(this))
+            if (MoveStraightDown(Time.deltaTime))
             {
                 game.OnEnemyReachedBase(this);
                 return;
             }
-            MoveWithinArena(delta.normalized * moveSpeed);
         }
 
-        private void MoveWithinArena(Vector2 velocity)
+        private bool MoveStraightDown(float deltaTime)
         {
-            var next = (Vector2)transform.position + velocity * Time.deltaTime;
-            next = GunArmyGame.ClampEnemyToRoad(next, HitRadius);
+            if (followsScheduledRoute)
+            {
+                var camera = Camera.main;
+                if (!GunArmyGame.TryGetVisibleAttackArea(camera, Screen.safeArea, out var area)) return false;
+                return AdvanceScheduledRoute(camera, area, deltaTime);
+            }
             var game = GunArmyGame.Instance;
             var minimumY = game != null
-                ? game.BasePosition.y + GunArmyGame.BaseWarningLineOffset + HitRadius
+                ? game.DefenseWallY + HitRadius
                 : -GunArmyGame.WorldHalfHeight;
-            next.y = Mathf.Clamp(next.y, minimumY, GunArmyGame.WorldHalfHeight);
+            var next = transform.position;
+            var requestedY = next.y - moveSpeed * Mathf.Max(0f, deltaTime);
+            var reachedWall = requestedY <= minimumY;
+            // Keep the spawn lane X and stop at the wall even after a long frame.
+            next.y = Mathf.Max(requestedY, minimumY);
             transform.position = next;
+            return reachedWall;
         }
 
-        private void UpdateHitFeedback()
+        // One reference journey per enemy. Interpolate the full visible route so
+        // aspect ratio changes speed uniformly, including inside the attack area.
+        private bool AdvanceScheduledRoute(Camera camera, Rect area, float deltaTime)
+        {
+            const float referenceHeight = 2f * GunArmyGame.ArenaHalfHeight;
+            float referenceDistance = referenceHeight * (1f - GunArmyGame.DefenseWallViewportY)
+                + referenceHeight / 1280f + spawnBottomOffset - HitRadius;
+            distanceTravelled += moveSpeed * Mathf.Max(0f, deltaTime);
+
+            var next = transform.position;
+            float top = camera.ViewportToWorldPoint(new Vector3(.5f, 1f,
+                next.z - camera.transform.position.z)).y;
+            float spawnY = top + spawnBottomOffset + 2f * camera.orthographicSize / camera.pixelHeight;
+            float wallY = area.yMin + HitRadius;
+            next.y = Mathf.Lerp(spawnY, wallY, distanceTravelled / referenceDistance);
+            transform.position = next;
+            return distanceTravelled >= referenceDistance;
+        }
+
+        private void UpdateHitFeedback(float deltaTime)
         {
             if (flashTimer <= 0f)
             {
                 return;
             }
 
-            flashTimer -= Time.deltaTime;
-            if (spineView == null || !spineView.IsReady)
+            flashTimer = Mathf.Max(0f, flashTimer - deltaTime);
+            SetHitFlash(flashTimer > 0f);
+        }
+
+        private void ConfigureHitFlash()
+        {
+            if (hitFlashMaterial == null)
             {
-                bodyRenderer.color = flashTimer > 0f ? new Color(1f, 0.28f, 0.28f) : renderColor;
+                var shader = Resources.Load<Shader>("GunArmyArt/EnemyHitFlash");
+                if (shader != null && shader.isSupported)
+                    hitFlashMaterial = new Material(shader) { hideFlags = HideFlags.HideAndDontSave };
+            }
+            if (hitFlashMaterial != null) bodyRenderer.sharedMaterial = hitFlashMaterial;
+            SetHitFlash(false);
+        }
+
+        private void SetHitFlash(bool active)
+        {
+            if (bodyRenderer == null) return;
+            if (hitFlashMaterial != null && bodyRenderer.sharedMaterial == hitFlashMaterial)
+            {
+                if (hitFlashProperties == null) hitFlashProperties = new MaterialPropertyBlock();
+                bodyRenderer.GetPropertyBlock(hitFlashProperties);
+                hitFlashProperties.SetFloat(HitFlashId, active ? .85f : 0f);
+                bodyRenderer.SetPropertyBlock(hitFlashProperties);
+                bodyRenderer.color = renderColor;
+            }
+            else
+            {
+                bodyRenderer.color = active ? new Color(1f, .15f, .15f) : renderColor;
             }
         }
 
         public void TakeDamage(float damage, Vector2 hitDirection)
         {
-            if (isDying)
+            if (isDying || !GunArmyGame.TryGetVisibleAttackArea(out var attackArea) ||
+                !IsAttackableWithin(attackArea))
             {
                 return;
             }
@@ -622,18 +659,11 @@ namespace GunArmy
                 healthBarRoot.SetActive(true);
                 UpdateHealthBarVisual();
             }
-            flashTimer = 0.1f;
-            if (spineView != null && spineView.IsReady)
-            {
-                spineView.PlayHurt();
-            }
-            else
-            {
-                bodyRenderer.color = new Color(1f, 0.28f, 0.28f);
-            }
+            flashTimer = HitFlashDuration;
+            SetHitFlash(true);
             GunArmyDamageText.Spawn(transform.position, damage, damage >= 40f);
             GunArmyGame.Instance.Feedback.Play(GunArmySound.Hit, 0.28f);
-            GunArmyGame.Instance.Feedback.Burst(transform.position, baseColor, damage >= 40f ? 7 : 3, 0.1f);
+
             if (Health <= 0f)
             {
                 isDying = true;
@@ -643,32 +673,35 @@ namespace GunArmy
                 {
                     healthBarRoot.SetActive(false);
                 }
-                if (spineView == null || !spineView.IsReady)
-                {
-                    GunArmyDeathEcho.Spawn(bodyRenderer);
-                }
+                GunArmyDeathEcho.Spawn(bodyRenderer);
                 GunArmyGame.Instance.OnEnemyDefeated(this);
-                GunArmyGame.Instance.Feedback.Play(GunArmySound.EnemyDown, 0.42f);
-                GunArmyGame.Instance.Feedback.Burst(transform.position, baseColor, 12, 0.14f);
+
                 GunArmyGame.Instance.ShakeCamera(0.09f, 0.08f);
-                if (spineView != null && spineView.IsReady)
-                {
-                    spineView.PlayDeath(() => GunArmyPool.Despawn(gameObject));
-                }
-                else
-                {
-                    GunArmyPool.Despawn(gameObject);
-                }
+                GunArmyPool.Despawn(gameObject);
             }
         }
 
         private void OnDisable()
         {
+            flashTimer = 0f;
+            SetHitFlash(false);
             Active.Remove(this);
+        }
+
+        public bool IsAttackableWithin(Rect area)
+        {
+            if (isDying || Health <= 0f || !isActiveAndEnabled) return false;
+            var point = (Vector2)transform.position;
+            var radius = Mathf.Max(0f, HitRadius);
+            // Leave a body-radius clearance at the top and sides so targets are visible,
+            // while the defense-wall contact logic remains responsible for the lower edge.
+            return point.x - radius >= area.xMin && point.x + radius <= area.xMax &&
+                point.y >= area.yMin && point.y + radius <= area.yMax;
         }
 
         public static GunArmyEnemy FindNearest(Vector2 point)
         {
+            if (!GunArmyGame.TryGetVisibleAttackArea(out var attackArea)) return null;
             GunArmyEnemy nearest = null;
             var nearestDistance = float.MaxValue;
             for (var index = Active.Count - 1; index >= 0; index--)
@@ -680,6 +713,7 @@ namespace GunArmy
                     continue;
                 }
 
+                if (!enemy.IsAttackableWithin(attackArea)) continue;
                 var sqrDistance = ((Vector2)enemy.transform.position - point).sqrMagnitude;
                 if (sqrDistance < nearestDistance)
                 {
@@ -693,6 +727,7 @@ namespace GunArmy
 
         public static GunArmyEnemy FindClosestToBase(Vector2 basePosition)
         {
+            if (!GunArmyGame.TryGetVisibleAttackArea(out var attackArea)) return null;
             GunArmyEnemy closest = null;
             var closestBaseDistance = float.MaxValue;
             for (var index = Active.Count - 1; index >= 0; index--)
@@ -704,6 +739,7 @@ namespace GunArmy
                     continue;
                 }
 
+                if (!enemy.IsAttackableWithin(attackArea)) continue;
                 var baseDistance = ((Vector2)enemy.transform.position - basePosition).sqrMagnitude;
                 if (baseDistance < closestBaseDistance)
                 {
@@ -726,6 +762,7 @@ namespace GunArmy
         private float damage;
         private float life;
         private bool piercing;
+        private bool enteredAttackArea;
 
         public Vector2 Velocity => direction * speed;
         public WeaponType WeaponType { get; private set; }
@@ -741,7 +778,11 @@ namespace GunArmy
                 GunArmyProgression.QualityColor(quality),
                 8,
                 GunArmyGame.Instance.transform);
-            bulletObject.transform.right = direction;
+            if (GunArmyVisuals.ApplyArtwork(bulletObject, GunArmyArt.BulletArtwork(weapon.Type),
+                GunArmyArt.BulletArtworkSize(weapon.Type), Color.white))
+                bulletObject.transform.up = direction;
+            else
+                bulletObject.transform.right = direction;
             var bullet = bulletObject.GetComponent<GunArmyBullet>();
             if (bullet == null)
             {
@@ -752,6 +793,7 @@ namespace GunArmy
             bullet.damage = weapon.Damage * damageMultiplier;
             bullet.life = 2.2f;
             bullet.piercing = weapon.Trait == WeaponTrait.Piercing;
+            bullet.enteredAttackArea = false;
             bullet.WeaponType = weapon.Type;
             bullet.hitEnemyIds.Clear();
             if (!Active.Contains(bullet)) Active.Add(bullet);
@@ -764,13 +806,35 @@ namespace GunArmy
 
         private void Update()
         {
+            var game = GunArmyGame.Instance;
+            if (game == null || game.IsPaused) return;
             transform.position += (Vector3)(direction * (speed * Time.deltaTime));
             life -= Time.deltaTime;
+
+            if (!GunArmyGame.TryGetVisibleAttackArea(out var attackArea))
+            {
+                GunArmyPool.Despawn(gameObject);
+                return;
+            }
+            var point = (Vector2)transform.position;
+            if (attackArea.Contains(point)) enteredAttackArea = true;
+            else
+            {
+                // Weapons sit below the wall: allow initial travel through the visible
+                // launch corridor, but never allow a projectile to leave and re-enter combat.
+                var safeBottom = attackArea.yMin - attackArea.width * GunArmyGame.DefenseWallHeightPerWidth;
+                if (enteredAttackArea || point.x < attackArea.xMin || point.x >= attackArea.xMax ||
+                    point.y >= attackArea.yMax || point.y < safeBottom)
+                {
+                    GunArmyPool.Despawn(gameObject);
+                    return;
+                }
+            }
 
             for (var index = GunArmyEnemy.Active.Count - 1; index >= 0; index--)
             {
                 var enemy = GunArmyEnemy.Active[index];
-                if (enemy == null)
+                if (enemy == null || !enemy.IsAttackableWithin(attackArea))
                 {
                     continue;
                 }
@@ -786,6 +850,7 @@ namespace GunArmy
                 {
                     hitEnemyIds.Add(enemyId);
                     enemy.TakeDamage(damage, direction);
+                    GunArmyGame.Instance.Feedback.PlayWeaponHit(WeaponType);
                     if (!piercing)
                     {
                         GunArmyPool.Despawn(gameObject);
@@ -801,3 +866,4 @@ namespace GunArmy
         }
     }
 }
+

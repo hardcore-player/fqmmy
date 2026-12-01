@@ -48,6 +48,10 @@ namespace GunArmy
         public long PendingOfflineReward;
         public int PendingOfflineMinutes;
         public long LastShareRewardUtcDay = -1L;
+        public long OnlineRewardDay;
+        public double OnlineRewardSeconds;
+        public long OnlineRewardBasis;
+        public int OnlineRewardClaimedMask;
         public List<string> FriendPlayerIds = new List<string>();
         public int ChestOpenChances;
         public bool HasPendingChestOffer;

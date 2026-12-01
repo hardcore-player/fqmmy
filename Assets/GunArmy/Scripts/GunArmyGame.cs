@@ -18,7 +18,7 @@ namespace GunArmy
         public const float BaseCircleRadius = 5.65f;
         public const float CombatRoadLength = 10.7f;
         public const float EnemySpawnExtraDistance = 0.8f;
-        public const float EnemyScreenSpawnMargin = 1.1f;
+        public const float EnemyScreenSpawnMargin = 2f;
         public static Vector2 BasePositionValue => new Vector2(0f, -BaseCircleRadius);
         public static Vector2 PlayerRespawnPosition => BasePositionValue;
         public static Vector2 PlacementCameraPosition => new Vector2(0f, -0.3f);
@@ -34,7 +34,6 @@ namespace GunArmy
         // near Y=-4.19, so enemies stop at its upper edge before entering the weapon slots.
         public const float BaseWarningLineOffset = 1.46f;
         public const float ProjectileSpeedMultiplier = 2f;
-        public const float WaveFallbackDelay = 1f;
         public const float TurretRingRadius = 3f;
         // The delivered battlefield's yellow dashed lines sit about 0.9 world units
         // either side of the road centre at the reference aspect ratio.
@@ -63,19 +62,17 @@ namespace GunArmy
         };
         private static readonly float[] DefenseSegmentViewportOffsets =
         {
-            -0.40f, -0.220f, -0.060f, 0.080f, 0.240f, 0.400f
+            -.401f, -.242f, -.080f, .083f, .242f, .406f
         };
-        private const float DefenseSegmentRowViewportOffset = -0.36f;
-        public bool IsPaused => mainMenu || placingTurret || returningToPreviousWave || victory || tutorialActive ||
+        private const float DefenseSegmentRowViewportOffset = -.245f;
+        public bool IsPaused => mainMenu || placingTurret || tutorialActive ||
             manualPause || interfacePause;
+        public bool IsBattleInputBlocked => chestOpen || (gameUI != null && gameUI.HasBlockingInterface);
         public bool IsMainMenu => mainMenu;
         public bool IsChestOpen => chestOpen;
-        public bool IsReturningToPreviousWave => returningToPreviousWave;
-        public bool IsVictory => victory;
         public bool IsTutorialActive => tutorialActive;
         public bool IsManuallyPaused => manualPause;
         public bool IsInterfacePaused => interfacePause;
-        public bool IsPriorityAssetWarmupPending => priorityAssetWarmupPending;
         public long Coins => SaveData != null ? SaveData.Coins : 0L;
         public int Kills => kills;
         public int RemainingEnemyCount
@@ -98,10 +95,6 @@ namespace GunArmy
         {
             get
             {
-                if (returningToPreviousWave || victory)
-                {
-                    return 0;
-                }
                 if (currentLevelPlan.Level <= 0)
                 {
                     return RemainingEnemyCount;
@@ -120,6 +113,60 @@ namespace GunArmy
         public float RespawnRemaining => Mathf.Max(0f, respawnTimer);
         public bool IsPlayerAlive => player != null && player.IsAlive;
         public Vector2 BasePosition => activeBasePosition;
+
+        internal bool TryGetCoinCollectionTarget(Vector3 coinPosition, out Vector3 target)
+        {
+            target = coinPosition;
+            if (gameCamera == null || gameUI == null || !gameUI.TryGetCoinIconScreenPoint(out var pixel))
+                return false;
+            var depth = gameCamera.WorldToScreenPoint(coinPosition).z;
+            target = gameCamera.ScreenToWorldPoint(new Vector3(pixel.x, pixel.y, depth));
+            return true;
+        }
+        // Upper edge of the delivered wall, above the six weapon cells.
+        public const float DefenseWallViewportY = 0.37f;
+        public const float DefenseWallHeightPerWidth = DefenseWallViewportY * 1280f / 720f;
+        public const float AttackAreaTopViewportY = 0.90f;
+
+        public static bool TryGetVisibleAttackArea(out Rect area)
+        {
+            return TryGetVisibleAttackArea(Camera.main, Screen.safeArea, out area);
+        }
+
+        public static bool TryGetVisibleAttackArea(Camera camera, Rect safeArea, out Rect area)
+        {
+            area = default;
+            if (camera == null || !camera.orthographic) return false;
+            var pixels = camera.pixelRect;
+            if (safeArea.width <= 0f || safeArea.height <= 0f) safeArea = pixels;
+            var left = Mathf.Max(pixels.xMin, safeArea.xMin);
+            var right = Mathf.Min(pixels.xMax, safeArea.xMax);
+            var bottom = Mathf.Max(pixels.yMin, safeArea.yMin);
+            var top = Mathf.Min(pixels.yMax, safeArea.yMax);
+            if (right <= left || top <= bottom) return false;
+            var height = top - bottom;
+            // The extra map above the 720 x 1280 battlefield is an approach lane.
+            // A shorter safe viewport can reduce the combat region, never extend it.
+            var referenceHeight = (right - left) * (1280f / 720f);
+            var attackTop = bottom + Mathf.Min(height, referenceHeight) * AttackAreaTopViewportY;
+            var distance = Mathf.Abs(camera.transform.position.z);
+            var minimum = camera.ScreenToWorldPoint(new Vector3(left,
+                bottom + (right - left) * DefenseWallHeightPerWidth, distance));
+            var maximum = camera.ScreenToWorldPoint(new Vector3(right, attackTop, distance));
+            area = Rect.MinMaxRect(minimum.x, minimum.y, maximum.x, maximum.y);
+            return area.width > 0f && area.height > 0f;
+        }
+
+        public float DefenseWallY
+        {
+            get
+            {
+                var camera = Camera.main;
+                if (camera == null) return ArenaHalfHeight * (DefenseWallViewportY * 2f - 1f);
+                if (TryGetVisibleAttackArea(camera, Screen.safeArea, out var area)) return area.yMin;
+                return ArenaHalfHeight * (DefenseWallViewportY * 2f - 1f);
+            }
+        }
         public int ActiveBaseIndex => activeBaseIndex;
         public int OccupiedTurretSlots => SaveData?.Turrets?.Count ?? 0;
         public int DeployedTurretCount => turrets.Count;
@@ -182,7 +229,7 @@ namespace GunArmy
         public GunArmyFeedback Feedback { get; private set; }
         public GunArmyNetworkClient NetworkClient { get; private set; }
         public int CurrentWave => currentWave;
-        public bool CanRebirth => !victory && SaveData != null && SaveData.RebirthUnlocked &&
+        public bool CanRebirth => SaveData != null && SaveData.RebirthUnlocked &&
             currentWave >= 21;
         public bool ShouldShowRebirthGuide => CanRebirth && !SaveData.RebirthGuideShown;
         public long RebirthCoinReward => SaveData == null ? 0L :
@@ -225,15 +272,11 @@ namespace GunArmy
         private bool chestOpen;
         private bool chestMakeupAdPending;
         private bool offlineRewardAdPending;
-        private bool returningToPreviousWave;
-        private float waveFallbackTimer;
-        private bool victory = false;
         private bool mainMenu = true;
         private bool tutorialActive;
         private bool manualPause;
         private bool interfacePause;
         private bool placingTurret;
-        private bool priorityAssetWarmupPending;
         private int placementPreviewSlot = -1;
         private WeaponData pendingTurretWeapon;
         private WeaponQuality pendingTurretQuality;
@@ -287,8 +330,8 @@ namespace GunArmy
             PendingOfflineReward = SaveData.PendingOfflineReward;
             PendingOfflineMinutes = SaveData.PendingOfflineMinutes;
             SettleOfflineReward(DateTime.UtcNow, false);
+            RefreshOnlineRewardDay(DateTime.UtcNow);
             GunArmyPerformance.Apply(SaveData.LowPerformanceMode);
-            GunArmyArt.Prewarm();
             NetworkClient = gameObject.AddComponent<GunArmyNetworkClient>();
             NetworkClient.Initialize();
             Feedback = gameObject.AddComponent<GunArmyFeedback>();
@@ -299,21 +342,24 @@ namespace GunArmy
             gameUI = gameObject.AddComponent<GunArmyUI>();
             gameUI.Initialize(this);
             StartRun();
-            priorityAssetWarmupPending = true;
-            StartCoroutine(WarmPriorityAssets());
+            StartCoroutine(WarmEnemyArtwork());
         }
 
-        private IEnumerator WarmPriorityAssets()
+#if UNITY_EDITOR
+        private void OnEnable()
         {
-            // Render the battlefield and HUD before decoding enemy themes that are not visible yet.
+            // A Play Mode script reload clears statics and calls OnEnable again without rerunning Awake.
+            if (SaveData == null) return;
+            Instance = this;
+            if (GunArmyPlatformService.Current == null)
+                GunArmyPlatformService.Initialize();
+        }
+#endif
+
+        private IEnumerator WarmEnemyArtwork()
+        {
             yield return null;
-            yield return GunArmyArt.PreloadLevelRangeAsync(1, 5);
-            var lastPriorityLevel = Mathf.Min(GunArmyLevelDesign.MaximumLevel, currentWave + 5);
-            yield return GunArmyArt.PreloadLevelRangeAsync(currentWave, lastPriorityLevel);
-            priorityAssetWarmupPending = false;
-            // Remaining enemy themes are decoded in the background after gameplay is visible.
-            // Weapon sets stay demand-loaded so unopened guns do not inflate startup memory.
-            StartCoroutine(GunArmyArt.PreloadLevelRangeAsync(1, GunArmyLevelDesign.MaximumLevel));
+            yield return GunArmyArtifactArt.PreloadEnemiesAsync();
         }
 
         private void BuildArena()
@@ -750,7 +796,7 @@ namespace GunArmy
                 player.Respawn(PlayerRespawnPosition, 0f);
             }
             RefreshRoadOwnershipVisuals();
-            Feedback?.Burst(activeBasePosition, new Color(0.25f, 0.9f, 1f), 20, 0.18f);
+
         }
 
         private void SyncNetworkProfile()
@@ -938,6 +984,18 @@ namespace GunArmy
             return false;
         }
 
+        public void SetLegacyFloorVisible(bool visible)
+        {
+            if (arenaFloor != null) arenaFloor.SetActive(visible);
+        }
+
+        public void AlignDeployedWeapon(int defenseSegmentIndex, Vector2 position)
+        {
+            foreach (var turret in turrets)
+                if (turret != null && turret.DefenseSegmentIndex == defenseSegmentIndex)
+                    turret.transform.position = position;
+        }
+
         private void CreateBorder(Vector2 position, Vector2 size)
         {
             GunArmyVisuals.CreateBlock(
@@ -959,17 +1017,9 @@ namespace GunArmy
 
         private void Update()
         {
-            if (returningToPreviousWave)
-            {
-                waveFallbackTimer -= Time.unscaledDeltaTime;
-                if (waveFallbackTimer <= 0f)
-                {
-                    CompleteWaveFallback();
-                }
-                return;
-            }
-
-            if (placingTurret)
+            UpdateOnlineRewards();
+            RefreshPauseState();
+            if (placingTurret && !IsBattleInputBlocked)
             {
                 UpdateTurretPlacement();
             }
@@ -978,18 +1028,15 @@ namespace GunArmy
                 return;
             }
 
-            if (priorityAssetWarmupPending)
-            {
-                return;
-            }
+            // Preloading is optional; a pending warmup must not stop spawning.
 
             elapsedTime += Time.deltaTime;
 #if UNITY_EDITOR
-            if (Input.GetKeyDown(KeyCode.C) && !chestOpen)
+            if (Input.GetKeyDown(KeyCode.C) && !IsBattleInputBlocked)
             {
                 AddCoins(200);
             }
-            if (Input.GetKeyDown(KeyCode.V))
+            if (Input.GetKeyDown(KeyCode.V) && !IsBattleInputBlocked)
             {
                 AdvanceWave();
                 return;
@@ -1009,21 +1056,13 @@ namespace GunArmy
             }
 
             mainMenu = false;
-            if (SaveData.CampaignCompleted)
-            {
-                currentWave = GunArmyLevelDesign.MaximumLevel;
-                victory = true;
-                Time.timeScale = 0f;
-                gameUI.RefreshState();
-                return;
-            }
             BeginCurrentWave();
             tutorialActive = !SaveData.TutorialCompleted;
-            interfacePause = PendingOfflineReward > 0L;
-            Time.timeScale = tutorialActive || interfacePause ? 0f : 1f;
+            interfacePause = false;
+            RefreshPauseState();
             Feedback.Play(GunArmySound.Click);
             gameUI.RefreshState();
-            if (!tutorialActive && !interfacePause)
+            if (!tutorialActive && PendingOfflineReward <= 0L)
             {
                 gameUI.ShowWarningLineIntro();
             }
@@ -1044,7 +1083,7 @@ namespace GunArmy
 
             player.gameObject.SetActive(true);
             player.Respawn(PlayerRespawnPosition, PlayerRespawnInvulnerability);
-            Feedback.Burst(PlayerRespawnPosition, new Color(0.25f, 0.9f, 1f), 20, 0.18f);
+
         }
 
         public void OnPlayerDefeated()
@@ -1065,7 +1104,7 @@ namespace GunArmy
             tutorialActive = false;
             SaveData.TutorialCompleted = true;
             GunArmySave.Save(SaveData);
-            Time.timeScale = 1f;
+            RefreshPauseState();
             Feedback.Play(GunArmySound.Click);
             gameUI.RefreshState();
             gameUI.ShowWarningLineIntro();
@@ -1085,13 +1124,13 @@ namespace GunArmy
 #if UNITY_EDITOR
         public void PauseGame()
         {
-            if (mainMenu || chestOpen || placingTurret || victory || tutorialActive)
+            if (mainMenu || chestOpen || placingTurret || tutorialActive)
             {
                 return;
             }
 
             manualPause = true;
-            Time.timeScale = 0f;
+            RefreshPauseState();
             Feedback.Play(GunArmySound.Click);
             gameUI.RefreshState();
         }
@@ -1099,7 +1138,7 @@ namespace GunArmy
         public void ResumeGame()
         {
             manualPause = false;
-            Time.timeScale = interfacePause ? 0f : 1f;
+            RefreshPauseState();
             Feedback.Play(GunArmySound.Click);
             gameUI.RefreshState();
         }
@@ -1108,14 +1147,17 @@ namespace GunArmy
         public void SetInterfacePaused(bool paused)
         {
             interfacePause = paused;
-            if (!placingTurret && !victory && !tutorialActive && !manualPause)
-            {
-                Time.timeScale = paused ? 0f : 1f;
-            }
+            RefreshPauseState();
         }
 
+        public void RefreshPauseState()
+        {
+            Time.timeScale = IsPaused ? 0f : 1f;
+        }
         private void OnApplicationPause(bool paused)
         {
+            onlineRewardBackground = paused;
+            lastOnlineRewardUpdate = -1d;
             GunArmyPlatformService.NotifyApplicationPause(paused);
             if (paused)
             {
@@ -1129,6 +1171,8 @@ namespace GunArmy
 
         private void OnApplicationFocus(bool hasFocus)
         {
+            onlineRewardFocused = hasFocus;
+            lastOnlineRewardUpdate = -1d;
             if (!hasFocus)
             {
                 PauseForLifecycle();
@@ -1145,6 +1189,68 @@ namespace GunArmy
             {
                 GunArmySave.Save(SaveData);
             }
+        }
+
+        private bool onlineRewardBackground;
+        private bool onlineRewardFocused = true;
+        private double lastOnlineRewardUpdate = -1d;
+        private double onlineRewardCheckpoint;
+
+        private void RefreshOnlineRewardDay(DateTime utcNow)
+        {
+            var day = utcNow.AddHours(8).Date.Ticks;
+            if (SaveData.OnlineRewardDay >= day) return;
+            SaveData.OnlineRewardDay = day;
+            SaveData.OnlineRewardSeconds = 0d;
+            SaveData.OnlineRewardClaimedMask = 0;
+            SaveData.OnlineRewardBasis = GunArmyProgression.OnlineRewardRebirthBasis(SaveData);
+            onlineRewardCheckpoint = 0d;
+            GunArmySave.Save(SaveData);
+        }
+
+        private void UpdateOnlineRewards()
+        {
+            if (SaveData == null || onlineRewardBackground || !onlineRewardFocused) return;
+            var now = DateTime.UtcNow;
+            var localTime = now.AddHours(8);
+            RefreshOnlineRewardDay(now);
+            var realtime = Time.realtimeSinceStartupAsDouble;
+            var elapsed = lastOnlineRewardUpdate < 0d ? 0d : realtime - lastOnlineRewardUpdate;
+            lastOnlineRewardUpdate = realtime;
+            if (SaveData.OnlineRewardDay != localTime.Date.Ticks) return;
+            var limit = GunArmyProgression.OnlineRewardTier(
+                GunArmyProgression.OnlineRewardTierCount - 1, SaveData.OnlineRewardBasis).Minutes * 60d;
+            var previousSeconds = SaveData.OnlineRewardSeconds;
+            SaveData.OnlineRewardSeconds = Math.Min(limit, previousSeconds +
+                Math.Min(elapsed, localTime.TimeOfDay.TotalSeconds));
+            onlineRewardCheckpoint += SaveData.OnlineRewardSeconds - previousSeconds;
+            if (onlineRewardCheckpoint >= 30d ||
+                (previousSeconds < limit && SaveData.OnlineRewardSeconds >= limit))
+            {
+                onlineRewardCheckpoint = 0d;
+                GunArmySave.Save(SaveData);
+            }
+        }
+
+        public bool IsOnlineRewardClaimed(int index)
+        {
+            return (SaveData.OnlineRewardClaimedMask & (1 << index)) != 0;
+        }
+
+        public bool ClaimOnlineReward(int index)
+        {
+            if (SaveData == null || index < 0 || index >= GunArmyProgression.OnlineRewardTierCount)
+                return false;
+            var now = DateTime.UtcNow;
+            RefreshOnlineRewardDay(now);
+            var tier = GunArmyProgression.OnlineRewardTier(index, SaveData.OnlineRewardBasis);
+            if (SaveData.OnlineRewardDay != now.AddHours(8).Date.Ticks ||
+                IsOnlineRewardClaimed(index) || SaveData.OnlineRewardSeconds < tier.Minutes * 60d)
+                return false;
+            AddCoins(tier.Coins);
+            SaveData.OnlineRewardClaimedMask |= 1 << index;
+            GunArmySave.Save(SaveData);
+            return true;
         }
 
         private void RefreshBattlefieldLayoutForAspect()
@@ -1202,13 +1308,15 @@ namespace GunArmy
                 ? 0f
                 : Mathf.Clamp(target.y, -WorldHalfHeight + halfCameraHeight, WorldHalfHeight - halfCameraHeight);
             var offset = Vector2.zero;
-            if (shakeTimer > 0f)
+            if (shakeTimer > 0f && SaveData != null && SaveData.VibrationEnabled)
             {
-                shakeTimer -= Time.unscaledDeltaTime;
-                offset = Random.insideUnitCircle * shakeIntensity;
+                offset = Random.insideUnitCircle * shakeIntensity * Mathf.Clamp01(shakeTimer / 0.06f);
+                shakeTimer = Mathf.Max(0f, shakeTimer - Time.unscaledDeltaTime);
+                if (shakeTimer == 0f) shakeIntensity = 0f;
             }
             else
             {
+                shakeTimer = 0f;
                 shakeIntensity = 0f;
             }
             gameCamera.transform.position = new Vector3(target.x + offset.x, target.y + offset.y, -10f);
@@ -1285,14 +1393,14 @@ namespace GunArmy
 
         public void ShakeCamera(float intensity, float duration)
         {
-            if (SaveData != null && !SaveData.VibrationEnabled)
+            if (SaveData == null || !SaveData.VibrationEnabled)
             {
                 shakeIntensity = 0f;
                 shakeTimer = 0f;
                 return;
             }
-            shakeIntensity = Mathf.Max(shakeIntensity, intensity);
-            shakeTimer = Mathf.Max(shakeTimer, duration);
+            shakeIntensity = Mathf.Max(shakeIntensity, intensity * 0.30f);
+            shakeTimer = Mathf.Max(shakeTimer, duration * 0.5f);
         }
 
         private void UpdateLevelSpawning()
@@ -1316,18 +1424,23 @@ namespace GunArmy
                 return;
             }
 
+            var camera = Camera.main;
+            if (camera == null || !camera.orthographic || camera.pixelHeight <= 0) return;
             var request = pendingEnemySpawns.Dequeue();
-            SpawnScheduledEnemy(request);
+            SpawnScheduledEnemy(request, camera);
             spawnTimer = currentLevelPlan.UnitInterval;
         }
 
-        private void SpawnScheduledEnemy(ScheduledEnemy request)
+        private void SpawnScheduledEnemy(ScheduledEnemy request, Camera camera)
         {
             var health = GunArmyLevelDesign.EnemyHealth(CurrentWave, request.BalanceClass);
             var coins = GunArmyLevelDesign.BaseCoinReward(CurrentWave, request.BalanceClass);
-            var position = GetEnemySpawnPosition(request.SpawnPointIndex);
-            GunArmyEnemy.Spawn(position, request.Type, 1f,
+            var halfWidth = GetEnemyActionHalfWidth(1.5f);
+            var position = new Vector2(BasePositionValue.x + Random.Range(-halfWidth, halfWidth),
+                camera.transform.position.y + camera.orthographicSize);
+            var enemy = GunArmyEnemy.Spawn(position, request.Type, 1f,
                 health, request.BalanceClass, coins, request.Theme, request.VariantSeed);
+            enemy.AlignAboveViewport(camera);
         }
 
         private void BuildLevelBatches()
@@ -1390,19 +1503,6 @@ namespace GunArmy
             return count;
         }
 
-        private static Vector2 GetEnemySpawnPosition(int spawnPointIndex)
-        {
-            var outward = GetBaseOutwardDirection(BasePositionValue);
-            var lateral = new Vector2(-outward.y, outward.x);
-            var lateralOffset = Mathf.Clamp(spawnPointIndex, 0, 2) - 1;
-            var spawnHalfWidth = GetEnemyActionHalfWidth() * 0.72f;
-            var forwardDistance = Mathf.Max(
-                CombatRoadLength + EnemySpawnExtraDistance,
-                GetEnemyScreenTopY() - BasePositionValue.y);
-            return BasePositionValue + outward * forwardDistance +
-                lateral * (lateralOffset * Mathf.Max(EnemySpawnLateralSpacing, spawnHalfWidth));
-        }
-
         public static float GetEnemyMaximumY()
         {
             return Mathf.Max(WorldHalfHeight, GetEnemyScreenTopY() + EnemyScreenSpawnMargin);
@@ -1419,29 +1519,10 @@ namespace GunArmy
             return WorldHalfHeight + EnemyScreenSpawnMargin;
         }
 
-        private static Vector2 RandomEdgePosition()
-        {
-            return GetEnemySpawnPosition(Random.Range(0, 3));
-        }
-
         private EnemyType ChooseNormalEnemyType()
         {
-            var roll = Random.value;
-            if (CurrentWave >= 5 && roll < 0.16f)
-            {
-                return EnemyType.Splitter;
-            }
-            if (CurrentWave >= 4 && roll < 0.32f)
-            {
-                return EnemyType.Shooter;
-            }
-            if (CurrentWave >= 2 && roll < 0.7f)
-            {
-                return EnemyType.Runner;
-            }
-            return GunArmySpineEnemyView.IsAvailable && Random.value < 0.5f
-                ? EnemyType.ZombieG1
-                : EnemyType.Grunt;
+            // Random species is visual. Normal units retain normal-unit combat stats.
+            return EnemyType.Grunt;
         }
 
         private void BeginCurrentWave()
@@ -1464,7 +1545,7 @@ namespace GunArmy
 
         private void TryCompleteCurrentLevel()
         {
-            if (returningToPreviousWave || victory || currentLevelPlan.Level <= 0 ||
+            if (currentLevelPlan.Level <= 0 ||
                 nextBatchIndex < levelBatches.Count || pendingEnemySpawns.Count > 0 || RemainingEnemyCount > 0)
             {
                 return;
@@ -1474,13 +1555,15 @@ namespace GunArmy
 
         private void AdvanceWave()
         {
-            if (currentWave >= GunArmyLevelDesign.MaximumLevel)
+            if (currentWave == GunArmyLevelDesign.MaximumLevel)
             {
-                CompleteCampaign();
-                return;
+                SaveData.CampaignCompleted = true;
+                Feedback?.Play(GunArmySound.Win, 1f);
             }
-
-            currentWave++;
+            else
+            {
+                currentWave++;
+            }
             if (currentWave > 20)
             {
                 SaveData.RebirthUnlocked = true;
@@ -1501,50 +1584,15 @@ namespace GunArmy
             gameUI.RefreshState();
         }
 
-        private void CompleteCampaign()
-        {
-            victory = true;
-            Feedback?.SetBossMusic(false);
-            currentWave = GunArmyLevelDesign.MaximumLevel;
-            SaveData.CurrentWave = currentWave;
-            SaveData.HighestWave = GunArmyLevelDesign.MaximumLevel;
-            SaveData.CampaignCompleted = true;
-            GunArmySave.Save(SaveData);
-            SyncNetworkProfile();
-            Time.timeScale = 0f;
-            Feedback.Play(GunArmySound.Win, 1f);
-            Feedback.Burst(BasePositionValue, new Color(1f, 0.78f, 0.18f), 48, 0.28f);
-            gameUI.RefreshState();
-        }
-
-        public void RestartFinalLevel()
-        {
-            if (!victory || SaveData == null)
-            {
-                return;
-            }
-
-            victory = false;
-            SaveData.CampaignCompleted = false;
-            currentWave = GunArmyLevelDesign.MaximumLevel;
-            SaveData.CurrentWave = currentWave;
-            ClearActiveEnemies();
-            BeginCurrentWave();
-            GunArmySave.Save(SaveData);
-            SyncNetworkProfile();
-            Time.timeScale = 1f;
-            gameUI.RefreshState();
-        }
-
         public void OnEnemyReachedBase(GunArmyEnemy enemy)
         {
-            if (enemy == null || returningToPreviousWave)
+            if (enemy == null)
             {
                 return;
             }
 
             Feedback.Play(GunArmySound.Hit, 0.85f);
-            Feedback.Burst(BasePositionValue, new Color(0.2f, 0.8f, 1f), 10, 0.18f);
+
             ShakeCamera(0.16f, 0.14f);
             GunArmyPool.Despawn(enemy.gameObject);
             EndGame();
@@ -1557,9 +1605,7 @@ namespace GunArmy
                 return false;
             }
 
-            var outward = GetBaseOutwardDirection(activeBasePosition);
-            var forwardDistance = Vector2.Dot((Vector2)enemy.transform.position - activeBasePosition, outward);
-            return forwardDistance <= BaseWarningLineOffset + enemy.HitRadius;
+            return enemy.transform.position.y - enemy.HitRadius <= DefenseWallY;
         }
 
         public void OnEnemyDefeated(GunArmyEnemy enemy)
@@ -1606,7 +1652,7 @@ namespace GunArmy
             GunArmySave.Save(SaveData);
             SyncNetworkProfile();
             Feedback.Play(GunArmySound.Rebirth, 1f);
-            Feedback.Burst(BasePositionValue, new Color(1f, 0.72f, 0.12f), 30, 0.22f);
+
             RestartCurrentWave();
             return true;
         }
@@ -1659,7 +1705,7 @@ namespace GunArmy
             SaveData.PendingOfflineMinutes = 0;
             GunArmySave.Save(SaveData);
             SetInterfacePaused(false);
-            Feedback.Play(GunArmySound.Click);
+            Feedback.Play(GunArmySound.Coin);
             gameUI?.RefreshState();
         }
 
@@ -1689,6 +1735,7 @@ namespace GunArmy
                 GunArmySave.AddCoins(SaveData, reward);
                 SaveData.LastShareRewardUtcDay = utcDay;
                 GunArmySave.Save(SaveData);
+                Feedback.Play(GunArmySound.Coin);
                 gameUI?.RefreshState();
                 completed?.Invoke($"分享成功，获得分享奖励：{GunArmyProgression.FormatCoins(reward)}金币");
             });
@@ -1772,7 +1819,7 @@ namespace GunArmy
 
         public bool TryOpenBaseChest()
         {
-            if (returningToPreviousWave || victory || chestOpen || placingTurret || SaveData == null)
+            if (chestOpen || placingTurret || SaveData == null)
             {
                 return false;
             }
@@ -1872,33 +1919,13 @@ namespace GunArmy
 
         public void EndGame()
         {
-            if (returningToPreviousWave || victory)
-            {
-                return;
-            }
-
             currentWave = Mathf.Max(1, currentWave - 1);
             SaveData.CurrentWave = currentWave;
-            GunArmySave.Save(SaveData);
-            SyncNetworkProfile();
-            ClearActiveEnemies();
-            pendingEnemySpawns.Clear();
-            levelBatches.Clear();
-            returningToPreviousWave = true;
-            waveFallbackTimer = WaveFallbackDelay;
-            Time.timeScale = 0f;
-            gameUI.RefreshState();
-            gameUI.ShowWaveFallback(currentWave);
-        }
-
-        private void CompleteWaveFallback()
-        {
-            returningToPreviousWave = false;
-            waveFallbackTimer = 0f;
             ClearActiveEnemies();
             respawnTimer = 0f;
             BeginCurrentWave();
-            Time.timeScale = 1f;
+            GunArmySave.Save(SaveData);
+            SyncNetworkProfile();
             gameUI.RefreshState();
         }
 
@@ -1928,6 +1955,7 @@ namespace GunArmy
             chestMakeupAdPending = false;
 
             var progress = GunArmyProgression.FindOrCreate(SaveData.WeaponCollection, chestOffer.Type);
+            var previousLevel = Mathf.Max(1, progress.Level);
             GunArmyProgression.ApplyDuplicate(progress, chestOfferQuality);
 
             GunArmyTurretPlacementData placement = null;
@@ -1958,15 +1986,9 @@ namespace GunArmy
             RebuildDeployedTurrets();
             GunArmySave.Save(SaveData);
             SyncNetworkProfile();
-            Feedback.Play(GunArmySound.Purchase);
-            var deployedSegment = GetDeployedDefenseSegment(chestOffer.Type);
-            var burstPosition = deployedSegment >= 0
-                ? GetDefenseSegmentPosition(deployedSegment, activeBasePosition)
-                : activeBasePosition;
-            Feedback.Burst(burstPosition, chestOffer.Color, 16, 0.16f);
-            Time.timeScale = manualPause || interfacePause || tutorialActive || returningToPreviousWave || victory
-                ? 0f
-                : 1f;
+            Feedback.PlayArtifactObtained(progress.Level > previousLevel);
+
+            RefreshPauseState();
             gameUI.RefreshState();
         }
 
@@ -2077,6 +2099,7 @@ namespace GunArmy
                 Quality = pendingTurretQuality
             };
             var progress = GunArmyProgression.FindOrCreate(SaveData.WeaponCollection, pendingTurretWeapon.Type);
+            var previousLevel = Mathf.Max(1, progress.Level);
             GunArmyProgression.ApplyDuplicate(progress, pendingTurretQuality);
             SaveData.Turrets.Add(placement);
             ClearPlacementPreview();
@@ -2084,13 +2107,9 @@ namespace GunArmy
             placingTurret = false;
             GunArmySave.Save(SaveData);
             SyncNetworkProfile();
-            Feedback.Play(GunArmySound.Purchase);
-            var deployedSegment = GetDeployedDefenseSegment(pendingTurretWeapon.Type);
-            var burstPosition = deployedSegment >= 0
-                ? GetDefenseSegmentPosition(deployedSegment, activeBasePosition)
-                : activeBasePosition;
-            Feedback.Burst(burstPosition, pendingTurretWeapon.Color, 16, 0.16f);
-            Time.timeScale = 1f;
+            Feedback.PlayArtifactObtained(progress.Level > previousLevel);
+
+            RefreshPauseState();
             gameUI.RefreshState();
         }
 
@@ -2105,7 +2124,7 @@ namespace GunArmy
             placingTurret = false;
             pendingTurretWeapon = WeaponCatalog.Pistol;
             pendingTurretQuality = WeaponQuality.Normal;
-            Time.timeScale = 1f;
+            RefreshPauseState();
             Feedback.Play(GunArmySound.Click);
             gameUI.RefreshState();
         }
@@ -2223,9 +2242,7 @@ namespace GunArmy
                 SaveData.PendingChestOfferQuality = chestOfferQuality;
                 GunArmySave.Save(SaveData);
             }
-            Time.timeScale = manualPause || interfacePause || tutorialActive || returningToPreviousWave || victory
-                ? 0f
-                : 1f;
+            RefreshPauseState();
             gameUI.RefreshState();
         }
 
@@ -2281,7 +2298,7 @@ namespace GunArmy
             {
                 Feedback.Vibrate();
             }
-            gameUI.RefreshState();
+            gameUI.RefreshSettingsLabels();
         }
 
         public void ToggleDamageNumbers()
@@ -2335,3 +2352,4 @@ namespace GunArmy
         }
     }
 }
+

@@ -13,7 +13,7 @@ MonoBehaviour:
   m_Name: StarkBuilderSetting
   m_EditorClassIdentifier: 
   tag: 0
-  wasmResourceUrl: 
+  wasmResourceUrl: http://
   OutputDir: "D:/projects/\u7B56\u5212\u6848/\u7B56\u5212/\u67AA\u68B0\u519B\u961F/GunArmy.zip/GunArmy/Builds/Douyin"
   useByteAudioAPI: 0
   wasmMemorySize: 128
@@ -52,7 +52,7 @@ MonoBehaviour:
   NativeWhiteListRegex:
   - com.bytedance.starksdk
   - _Backup~
-  _appId: tt9585e3380bfe2c9307
+  _appId: ttba28cc952451cd4507
   version: 
   autoVersion: 0
   _webglPackagePath: "D:\\projects\\\u7B56\u5212\u6848\\\u7B56\u5212\\\u67AA\u68B0\u519B\u961F\\GunArmy.zip\\GunArmy\\Builds\\Douyin\\tt-minigame"

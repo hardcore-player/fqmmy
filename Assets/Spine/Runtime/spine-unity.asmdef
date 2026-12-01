@@ -1,4 +1,5 @@
-﻿{
+{
 	"name": "spine-unity",
-	"references": []
+	"references": [],
+	"defineConstraints": ["!MINIGAME_SUBPLATFORM_DOUYIN"]
 }
