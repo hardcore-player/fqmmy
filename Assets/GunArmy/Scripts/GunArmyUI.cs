@@ -5,37 +5,6 @@ using UnityEngine.UI;
 
 namespace GunArmy
 {
-    internal sealed class GunArmyBagHalo : Graphic
-    {
-        protected override void OnPopulateMesh(VertexHelper mesh)
-        {
-            mesh.Clear();
-            const int segments = 32;
-            var rect = rectTransform.rect;
-            mesh.AddVert(rect.center, color, Vector2.zero);
-            for (var ring = 0; ring < 2; ring++)
-            {
-                var radius = rect.size * (ring == 0 ? .24f : .5f);
-                var tint = color;
-                tint.a *= ring == 0 ? .44f : 0f;
-                for (var index = 0; index < segments; index++)
-                {
-                    var angle = index * (2f * Mathf.PI / segments);
-                    var offset = new Vector2(Mathf.Cos(angle) * radius.x, Mathf.Sin(angle) * radius.y);
-                    mesh.AddVert(rect.center + offset, tint, Vector2.zero);
-                }
-            }
-            for (var index = 0; index < segments; index++)
-            {
-                var inner = 1 + index;
-                var next = 1 + (index + 1) % segments;
-                mesh.AddTriangle(0, next, inner);
-                mesh.AddTriangle(inner, next, next + segments);
-                mesh.AddTriangle(inner, next + segments, inner + segments);
-            }
-        }
-    }
-
     public sealed class GunArmySafeArea : MonoBehaviour
     {
         private Rect lastSafeArea;
@@ -225,10 +194,8 @@ namespace GunArmy
             IsModalVisible(collectionPanel) ||
             IsModalVisible(weaponDetailPanel) ||
             IsModalVisible(chestPanel) ||
-            IsModalVisible(tutorialPanel) ||
             IsModalVisible(settingsPanel) ||
             IsModalVisible(rebirthPanel) ||
-            IsModalVisible(rebirthGuidePanel) ||
             IsModalVisible(onlineRewardPanel) ||
             IsModalVisible(subscriptionRewardPanel) ||
             IsModalVisible(entryRewardPanel) ||
@@ -259,11 +226,8 @@ namespace GunArmy
         private GameObject hudPanel;
         private CanvasGroup hudInputGroup;
         private GameObject chestPanel;
-        private GameObject tutorialPanel;
         private GameObject settingsPanel;
         private GameObject rebirthPanel;
-        private GameObject rebirthGuidePanel;
-        private float rebirthGuideTimer;
         private GameObject offlineRewardPanel;
         private GameObject onlineRewardPanel;
         private GameObject subscriptionRewardPanel;
@@ -386,7 +350,6 @@ namespace GunArmy
         private readonly Text[] visitorDirectoryTexts = new Text[7];
         private readonly Button[] visitorDirectoryButtons = new Button[7];
         private Text navigationText;
-        private Text homeChestGuideText;
         private GunArmyVisitorBaseData navigationTarget;
         private Button chestBuyButton;
         private Button chestMakeupButton;
@@ -396,7 +359,9 @@ namespace GunArmy
         private Image chestOfferIcon;
         private Image chestSilhouetteIcon;
         private Image chestCardFrame;
-        private Graphic hudBagHalo;
+        private const string BagGlowFramesPath = "GunArmyArt/宝袋特效/宝袋金粉辉光-完整淡出版-720适配/分帧PNG/";
+        private readonly Sprite[] bagGlowFrames = new Sprite[6];
+        private Image bagGlow;
         private Text chestNameText;
         private Text chestDpsText;
         private Text chestLevelText;
@@ -419,7 +384,6 @@ namespace GunArmy
         private GunArmyUIReveal waveBannerReveal;
         private const string November24Art = "GunArmyArt/1124新增/1124新增/";
         private int displayedWave;
-        private Image tutorialArtwork;
         private Text settingsMusicButtonText;
         private Text settingsSoundButtonText;
         private Text settingsVibrationButtonText;
@@ -431,7 +395,6 @@ namespace GunArmy
         private Text offlineCoinsText;
         private Button offlineClaimButton;
         private Button offlineDoubleClaimButton;
-        private int tutorialPage;
 
         public void Initialize(GunArmyGame owner)
         {
@@ -1317,8 +1280,18 @@ namespace GunArmy
             hudCatalogButton.GetComponentInChildren<Text>().gameObject.SetActive(false);
             hudCatalogButton.onClick.AddListener(OpenCollection);
 
-            hudBagHalo = CreateBagHalo("HUD Bag Halo", controls, new Vector2(267f / 720f, 3f / 1280f),
-                new Vector2(453f / 720f, 179f / 1280f));
+            const float glowSize = 186f;
+            const float bagCenter = 77.5f;
+            bagGlow = CreateImage("HUD Bag Glow", controls,
+                new Vector2((360f - glowSize / 2f) / 720f, (bagCenter - glowSize / 2f) / 1280f),
+                new Vector2((360f + glowSize / 2f) / 720f, (bagCenter + glowSize / 2f) / 1280f),
+                Vector2.zero, Vector2.zero, Color.white).GetComponent<Image>();
+            bagGlow.preserveAspect = true;
+            bagGlow.raycastTarget = false;
+            for (var i = 0; i < bagGlowFrames.Length; i++)
+                bagGlowFrames[i] = Resources.Load<Sprite>(BagGlowFramesPath + $"frame_{i + 1:00}");
+            bagGlow.sprite = bagGlowFrames[0];
+            bagGlow.enabled = bagGlow.sprite != null;
             var bagArtwork = CreateImage("Open Home Chest", controls, new Vector2(303f / 720f, 8f / 1280f),
                 new Vector2(417f / 720f, 147f / 1280f), Vector2.zero, Vector2.zero, Color.white);
             baseChestButton = bagArtwork.gameObject.AddComponent<Button>();
@@ -1566,10 +1539,6 @@ namespace GunArmy
                 new Vector2(0.75f, 0.605f), Vector2.zero, Vector2.zero, string.Empty, 27,
                 TextAnchor.MiddleCenter, FontStyle.Bold, new Color(0.38f, 0.92f, 1f));
             navigationText.gameObject.SetActive(false);
-            homeChestGuideText = CreateText("Home Chest Guide", panel, new Vector2(0.23f, 0.61f),
-                new Vector2(0.77f, 0.655f), Vector2.zero, Vector2.zero, string.Empty, 26,
-                TextAnchor.MiddleCenter, FontStyle.Bold, new Color(1f, 0.76f, 0.24f));
-            homeChestGuideText.gameObject.SetActive(false);
         }
 
         private Image CreateMiniMapMarker(string name, RectTransform parent, Vector2 anchor, Color color, float size)
@@ -2224,33 +2193,35 @@ namespace GunArmy
             chestReveal = chestPanel.AddComponent<GunArmyUIReveal>();
 
             const string art = "GunArmyArt/开袋1130/";
-            var cardArt = CreateOpenBagImage("Chest Card Panel", panel, 30f, 100f, 660f, 660f * 3568f / 3204f,
+            var cardArt = CreateOpenBagImage("Chest Card Panel", panel, 30f, 100f, 660f, 745f,
                 Resources.Load<Sprite>(art + "底框"));
             chestCardFrame = cardArt.GetComponent<Image>();
             chestCardFrame.preserveAspect = true;
             chestCardFrame.raycastTarget = true;
-            chestNameText = CreateUpdatedText("Chest Weapon Name", panel, 274f, 328f, 172f, 32f,
+            chestNameText = CreateUpdatedText("Chest Weapon Name", panel, 263f, 329f, 172f, 32f,
                 string.Empty, 26, TextAnchor.MiddleCenter, Color.white);
             var chestNameOutline = chestNameText.gameObject.AddComponent<Outline>();
             chestNameOutline.effectColor = new Color32(52, 34, 22, 220);
             chestNameOutline.effectDistance = new Vector2(1.2f, -1.2f);
-            chestLevelText = CreateUpdatedText("Chest Level", panel, 142f, 279f, 26f, 25f,
+            chestLevelText = CreateUpdatedText("Chest Level", panel, 117f, 277f, 34f, 25f,
                 string.Empty, 20, TextAnchor.MiddleCenter, ChestInkColor);
-            chestExperienceText = CreateUpdatedText("Chest Experience", panel, 336f, 246f, 220f, 28f,
-                string.Empty, 21, TextAnchor.MiddleLeft, ChestInkColor);
-            chestExperienceText.raycastTarget = false;
-            chestQualityText = CreateUpdatedText("Chest Quality", panel, 186f, 332f, 78f, 24f,
+            chestQualityText = CreateUpdatedText("Chest Quality", panel, 168f, 333f, 84f, 24f,
                 string.Empty, 18, TextAnchor.MiddleCenter, Color.white);
-            var experienceTrack = CreateOpenBagImage("Chest Experience Track", panel, 181f, 283f, 403f, 17f, null);
+            var experienceTrack = CreateOpenBagImage("Chest Experience Track", panel, 162f, 279f, 425f, 17f, null);
             experienceTrack.GetComponent<Image>().enabled = false;
             chestExperienceFill = CreateImage("Chest Experience Fill", experienceTrack, Vector2.zero, Vector2.up,
                 Vector2.zero, Vector2.zero, new Color32(170, 111, 50, 255));
             chestExperienceFill.GetComponent<Image>().raycastTarget = false;
+            chestExperienceText = CreateText("Chest Experience", experienceTrack, Vector2.zero, Vector2.one,
+                new Vector2(0f, -5f), new Vector2(0f, 5f), string.Empty, 20,
+                TextAnchor.MiddleCenter, FontStyle.Bold, Color.white);
+            var experienceOutline = chestExperienceText.gameObject.AddComponent<Outline>();
+            experienceOutline.effectColor = ChestInkColor;
             var star = Resources.Load<Sprite>(art + "星-50x50");
             for (var i = 0; i < chestStars.Length; i++)
             {
-                chestStars[i] = CreateOpenBagImage("Chest Rarity Star", panel, 346f,
-                    194f, 28f, 28f, star).GetComponent<Image>();
+                chestStars[i] = CreateOpenBagImage("Chest Rarity Star", panel, 335f,
+                    190f, 28f, 28f, star).GetComponent<Image>();
                 chestStars[i].enabled = false;
             }
             chestOfferIcon = CreateImage("Chest Weapon Color", panel,
@@ -2272,11 +2243,11 @@ namespace GunArmy
                 chestSilhouetteIcon.material = chestSilhouetteMaterial;
             }
 
-            chestDpsText = CreateUpdatedText("Chest DPS", panel, 300f, 685f, 176f, 34f,
+            chestDpsText = CreateUpdatedText("Chest DPS", panel, 284f, 705f, 192f, 34f,
                 string.Empty, 24, TextAnchor.MiddleCenter, ChestInkColor);
             var closeChestButton = CreateButton("Close Chest", panel,
-                new Vector2(600f / UpdatedDesignWidth, 1f - 188f / UpdatedDesignHeight),
-                new Vector2(678f / UpdatedDesignWidth, 1f - 108f / UpdatedDesignHeight),
+                new Vector2(604f / UpdatedDesignWidth, 1f - 178f / UpdatedDesignHeight),
+                new Vector2(681f / UpdatedDesignWidth, 1f - 100f / UpdatedDesignHeight),
                 string.Empty, 22, Color.clear);
             closeChestButton.onClick.AddListener(game.CloseChest);
 
@@ -2322,17 +2293,6 @@ namespace GunArmy
             chestContent.anchorMax = new Vector2(1f, 1f - offset);
         }
 
-        private Graphic CreateBagHalo(string name, RectTransform parent, Vector2 min, Vector2 max)
-        {
-            var rect = CreateRect(name, parent, min, max, Vector2.zero, Vector2.zero);
-            rect.gameObject.AddComponent<CanvasRenderer>();
-            var halo = rect.gameObject.AddComponent<GunArmyBagHalo>();
-            halo.color = new Color(1f, .63f, .20f, .75f);
-            halo.raycastTarget = false;
-            halo.canvasRenderer.SetAlpha(.36f);
-            return halo;
-        }
-
         private RectTransform CreateOpenBagImage(string name, Transform parent,
             float left, float top, float width, float height, Sprite sprite)
         {
@@ -2369,26 +2329,6 @@ namespace GunArmy
             colors.disabledColor = new Color(0.76f, 0.76f, 0.76f, 1f);
             button.colors = colors;
             return button;
-        }
-
-        private void BuildTutorial(RectTransform parent)
-        {
-            tutorialPanel = CreateImage("Tutorial Panel", parent, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
-                new Color(0f, 0f, 0f, 0.92f)).gameObject;
-            var backdropClose = CreateButton("Close Tutorial Blank", (RectTransform)tutorialPanel.transform,
-                Vector2.zero, Vector2.one, string.Empty, 1, Color.clear);
-            backdropClose.transition = Selectable.Transition.None;
-            backdropClose.onClick.AddListener(game.CompleteTutorial);
-            var panel = CreateDesignArea("Tutorial Design Area", tutorialPanel.transform);
-            tutorialArtwork = CreateTutorialImage("Tutorial Page Artwork", panel,
-                45f, 169.7f, 630f, 1060.6f, "tutorial_page_1").GetComponent<Image>();
-            tutorialArtwork.raycastTarget = false;
-            var nextButton = CreateButton("Tutorial Next", tutorialArtwork.rectTransform,
-                new Vector2(.13f, .15f), new Vector2(.87f, .24f),
-                string.Empty, 28, Color.clear);
-            nextButton.transition = Selectable.Transition.None;
-            nextButton.onClick.AddListener(AdvanceTutorial);
-            SetModalActive(tutorialPanel, false);
         }
 
         private void ShowRewardArtUnavailable(string title)
@@ -2528,26 +2468,14 @@ namespace GunArmy
             {
                 const string group = "入口奖励";
                 var card = CreatePopupCard(deferredUiRoot, group, out entryRewardPanel);
-                AddStep(1, 155, "打开抖音侧边栏");
-                PopupSprite(card, group, "步骤一教程截图_552x111", 108, 206, 552, 111);
-                AddStep(2, 332, "在小游戏中找到游戏");
-                PopupSprite(card, group, "步骤二教程截图_552x312", 163, 382, 442, 250);
-                PopupSprite(card, group, "分隔线_560x59", 104, 631, 560, 59);
-                AddStep(3, 684, "从侧边栏进入游戏");
-                PopupSprite(card, group, "奖励展示框_552x230", 188, 731, 392, 163);
-                var entryButton = PopupButton(card, group, "进入侧边栏按钮_440x120", 219, 767.5f, 330, 90);
+                PopupSprite(card, group, "奖励展示框_552x230", 188, 430, 392, 163);
+                var entryButton = PopupButton(card, group, "进入侧边栏按钮_440x120", 219, 466.5f, 330, 90);
                 entryButton.interactable = false;
                 var amount = (GunArmyProgression.EntryRewardCoins / 1000m).ToString("0.###");
                 CreateText("Entry Action", entryButton.transform, Vector2.zero, Vector2.one,
                     Vector2.zero, Vector2.zero, $"进入侧边栏 {amount}K金币", 24, TextAnchor.MiddleCenter,
                     FontStyle.Bold, new Color32(72, 39, 51, 255));
 
-                void AddStep(int number, float y, string text)
-                {
-                    PopupSprite(card, group, "步骤序号底_47x47", 109, y, 47, 47);
-                    PopupText(card, "Step Number", number.ToString(), 109, y, 47, 47, 23, true);
-                    PopupText(card, "Step", text, 164, y, 440, 47, 24);
-                }
             }
             entryRewardPanel.transform.SetAsLastSibling();
             SetModalActive(entryRewardPanel, true);
@@ -2705,25 +2633,6 @@ namespace GunArmy
             SetModalActive(rebirthPanel, false);
         }
 
-        private void BuildRebirthGuide(RectTransform parent)
-        {
-            rebirthGuidePanel = CreateImage("Rebirth Guide Panel", parent, Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, Color.clear).gameObject;
-            rebirthGuidePanel.GetComponent<Image>().raycastTarget = false;
-            var panel = CreateDesignArea("Rebirth Guide Design Area", rebirthGuidePanel.transform);
-            var dismissArea = CreateButton("Dismiss Rebirth Guide", panel, Vector2.zero, Vector2.one,
-                string.Empty, 1, Color.clear);
-            dismissArea.transition = Selectable.Transition.None;
-            dismissArea.onClick.AddListener(DismissRebirthGuide);
-            var card = CreateTutorialImage("Rebirth Guide Card", panel, 45f, 169.7f, 630f, 1060.6f,
-                "tutorial_page_4");
-            var confirm = CreateButton("Confirm Rebirth Guide", card, new Vector2(.13f, .15f),
-                new Vector2(.87f, .24f), string.Empty, 28, Color.clear);
-            confirm.transition = Selectable.Transition.None;
-            confirm.onClick.AddListener(DismissRebirthGuide);
-            SetModalActive(rebirthGuidePanel, false);
-        }
-
         private void BuildOfflineReward(RectTransform parent)
         {
             offlineRewardPanel = CreateImage("Offline Reward Panel", parent, Vector2.zero, Vector2.one,
@@ -2798,53 +2707,6 @@ namespace GunArmy
             game.Feedback.Play(GunArmySound.Click);
         }
 
-        private bool IsGameplayGuideReady()
-        {
-            return hudPanel != null && hudPanel.activeSelf && !game.IsPaused &&
-                !game.IsBattleInputBlocked && game.PendingOfflineReward <= 0L;
-        }
-
-        private void OpenRebirthGuide()
-        {
-            if (rebirthGuidePanel == null) BuildRebirthGuide(deferredUiRoot);
-            game.MarkRebirthGuideShown();
-            rebirthGuideTimer = 5f;
-            SetModalActive(rebirthGuidePanel, true);
-            rebirthGuidePanel.transform.SetAsLastSibling();
-        }
-
-        private void DismissRebirthGuide()
-        {
-            if (rebirthGuidePanel != null)
-            {
-                SetModalActive(rebirthGuidePanel, false);
-            }
-        }
-
-        private void UpdateRebirthGuide()
-        {
-            if (rebirthGuidePanel != null && rebirthGuidePanel.activeSelf)
-            {
-                if (!IsGameplayGuideReady())
-                {
-                    SetModalActive(rebirthGuidePanel, false);
-                    return;
-                }
-
-                rebirthGuideTimer -= Time.unscaledDeltaTime;
-                if (rebirthGuideTimer <= 0f)
-                {
-                    SetModalActive(rebirthGuidePanel, false);
-                }
-                return;
-            }
-
-            if (game.ShouldShowRebirthGuide && IsGameplayGuideReady())
-            {
-                OpenRebirthGuide();
-            }
-        }
-
         private void CloseRebirth()
         {
             SetModalActive(rebirthPanel, false);
@@ -2858,36 +2720,6 @@ namespace GunArmy
             game.PerformRebirth();
         }
 
-        private void AdvanceTutorial()
-        {
-            if (tutorialPage < 2)
-            {
-                tutorialPage++;
-                RefreshTutorialPage();
-                game.Feedback.Play(GunArmySound.Click);
-            }
-            else
-            {
-                game.CompleteTutorial();
-            }
-        }
-
-        private void RefreshTutorialPage()
-        {
-            switch (tutorialPage)
-            {
-                case 0:
-                    SetTutorialImage(tutorialArtwork, "tutorial_page_1");
-                    break;
-                case 1:
-                    SetTutorialImage(tutorialArtwork, "tutorial_page_2");
-                    break;
-                default:
-                    SetTutorialImage(tutorialArtwork, "tutorial_page_3");
-                    break;
-            }
-        }
-
         private void Update()
         {
             if (!initialized || game == null)
@@ -2898,10 +2730,6 @@ namespace GunArmy
             if (chestRollActive) UpdateChestRoll();
             else if (chestPanel != null && chestPanel.activeSelf && game.IsChestOpen)
                 RefreshChestActions(game.ChestOfferPrice);
-            var bagPulse = .5f + .5f * Mathf.Sin(Time.unscaledTime * 2.6f);
-            if (hudBagHalo != null && hudBagHalo.gameObject.activeInHierarchy)
-                hudBagHalo.canvasRenderer.SetAlpha(Mathf.Lerp(.32f, .52f, bagPulse));
-            UpdateRebirthGuide();
             if (onlineRewardPanel != null && onlineRewardPanel.activeSelf)
                 refreshOnlineRewardValues?.Invoke();
 
@@ -2921,13 +2749,21 @@ namespace GunArmy
             regionText.text = $"自动部署 {game.DeployedTurretCount}/{GunArmyGame.DefenseSegmentCount} · 已解锁 {game.OccupiedTurretSlots}/{WeaponCatalog.All.Length}";
             var showHomeChest = !game.IsPaused && !game.IsPlacingTurret && !game.IsChestOpen;
             baseChestButton.gameObject.SetActive(showHomeChest);
+            if (bagGlow.gameObject.activeSelf != showHomeChest)
+                bagGlow.gameObject.SetActive(showHomeChest);
+            if (showHomeChest)
+            {
+                const float frameSeconds = .3f;
+                var frame = Mathf.FloorToInt(Time.unscaledTime / frameSeconds) % bagGlowFrames.Length;
+                bagGlow.sprite = bagGlowFrames[frame];
+                bagGlow.enabled = bagGlow.sprite != null;
+            }
             if (showHomeChest)
             {
                 baseChestButton.interactable = true;
             }
             UpdateHomeChestButtonFeedback(showHomeChest);
             if (visitorPromptButton != null) visitorPromptButton.gameObject.SetActive(false);
-            if (homeChestGuideText != null) homeChestGuideText.gameObject.SetActive(false);
 
             if (displayedWave != game.CurrentWave)
             {
@@ -2982,29 +2818,6 @@ namespace GunArmy
                 : $"{DirectionArrow(direction)}  {navigationTarget.PlayerName}  {distance:0.0}米";
         }
 
-        private void UpdateHomeChestGuide()
-        {
-            if (homeChestGuideText == null)
-            {
-                return;
-            }
-
-            var show = game.Player != null && game.Player.gameObject.activeSelf && !game.IsPaused &&
-                !game.IsPlacingTurret && !game.IsNearHomeChest;
-            homeChestGuideText.gameObject.SetActive(show);
-            if (!show)
-            {
-                return;
-            }
-
-            var direction = GunArmyGame.HomeChestPosition - (Vector2)game.Player.transform.position;
-            var pulse = (Mathf.Sin(Time.unscaledTime * 5f) + 1f) * 0.5f;
-            homeChestGuideText.color = Color.Lerp(new Color(1f, 0.46f, 0.86f),
-                new Color(1f, 0.9f, 0.24f), pulse);
-            homeChestGuideText.text =
-                $"{DirectionArrow(direction)}  基地宝箱 {direction.magnitude:0.0}米 · 可无限开启";
-        }
-
         private void UpdateHomeChestButtonFeedback(bool visible)
         {
             if (baseChestButton == null)
@@ -3033,20 +2846,16 @@ namespace GunArmy
 
         public void RefreshState()
         {
-            if (game.IsTutorialActive && tutorialPanel == null) BuildTutorial(deferredUiRoot);
             if (game.IsChestOpen && chestPanel == null) BuildChest(deferredUiRoot);
             var showOfflineReward = game.PendingOfflineReward > 0L;
             if (showOfflineReward && offlineRewardPanel == null) BuildOfflineReward(deferredUiRoot);
-            var tutorialJustOpened = game.IsTutorialActive && !tutorialPanel.activeSelf;
             var chestJustOpened = game.IsChestOpen && !chestPanel.activeSelf;
             if (chestJustOpened) chestPanel.transform.SetAsLastSibling();
-            if (tutorialJustOpened) tutorialPanel.transform.SetAsLastSibling();
             if (mainPanel != null) SetModalActive(mainPanel, false);
             if (characterPanel != null) SetModalActive(characterPanel, false);
             if (heroShowcase != null) heroShowcase.sprite = GunArmyArt.Chest;
             SetHudSprite(hudHeroPortrait, "icon_avatar");
             SetModalActive(chestPanel, game.IsChestOpen);
-            SetModalActive(tutorialPanel, game.IsTutorialActive);
             UpdatePlacementHudVisibility();
             SetModalActive(offlineRewardPanel, showOfflineReward);
             if (showOfflineReward)
@@ -3065,11 +2874,6 @@ namespace GunArmy
                 offlineDoubleClaimButton.gameObject.SetActive(false);
             }
 
-            if (tutorialJustOpened)
-            {
-                tutorialPage = 0;
-                RefreshTutorialPage();
-            }
             RefreshSettingsLabels();
             RefreshHudRebirth();
             if (collectionPanel != null && collectionPanel.activeSelf)
@@ -3264,7 +3068,6 @@ namespace GunArmy
                 if (baseChestButton != null) baseChestButton.gameObject.SetActive(false);
                 if (visitorPromptButton != null) visitorPromptButton.gameObject.SetActive(false);
                 if (navigationText != null) navigationText.gameObject.SetActive(false);
-                if (homeChestGuideText != null) homeChestGuideText.gameObject.SetActive(false);
             }
         }
 
@@ -3274,11 +3077,6 @@ namespace GunArmy
             SetWaveBannerNumber(wave);
             waveBannerText.color = new Color32(72, 39, 51, 255);
             waveBannerReveal.Play(0f, 0.22f);
-        }
-
-        public void ShowWarningLineIntro()
-        {
-            // The stage banner is reserved for stage numbers.
         }
 
         private void ShowShareResult(string message)
@@ -3515,9 +3313,9 @@ namespace GunArmy
                 var star = chestStars[i];
                 star.enabled = i < starCount && star.sprite != null;
                 var shift = (i - (starCount - 1) * .5f) * 32f / UpdatedDesignWidth;
-                star.rectTransform.anchorMin = new Vector2(346f / UpdatedDesignWidth + shift,
+                star.rectTransform.anchorMin = new Vector2(335f / UpdatedDesignWidth + shift,
                     star.rectTransform.anchorMin.y);
-                star.rectTransform.anchorMax = new Vector2(374f / UpdatedDesignWidth + shift,
+                star.rectTransform.anchorMax = new Vector2(363f / UpdatedDesignWidth + shift,
                     star.rectTransform.anchorMax.y);
             }
             var damageMultiplier = Mathf.Pow(2f, Mathf.Max(0, level - 1)) *
@@ -3743,17 +3541,6 @@ namespace GunArmy
             return sprite;
         }
 
-        private static Sprite TutorialSprite(string fileName)
-        {
-            var key = "Update20261119/Tutorial/" + fileName;
-            if (!DeliverySprites.TryGetValue(key, out var sprite))
-            {
-                sprite = Resources.Load<Sprite>("GunArmyArt/UI/" + key);
-                DeliverySprites[key] = sprite;
-            }
-            return sprite;
-        }
-
         private static Sprite FinalAdjustmentSprite(string category, string fileName)
         {
             var key = "Final20260927/" + category + "/" + fileName;
@@ -3827,43 +3614,6 @@ namespace GunArmy
                 new Vector2((left + width) / UpdatedDesignWidth, 1f - top / UpdatedDesignHeight),
                 label, fontSize, Color.white);
             SetFinalImage(button.GetComponent<Image>(), category, fileName);
-            var colors = button.colors;
-            colors.normalColor = Color.white;
-            colors.highlightedColor = Color.white;
-            colors.pressedColor = new Color(0.78f, 0.78f, 0.78f, 1f);
-            colors.disabledColor = new Color(0.38f, 0.38f, 0.38f, 0.8f);
-            button.colors = colors;
-            return button;
-        }
-
-        private static void SetTutorialImage(Image image, string fileName)
-        {
-            if (image == null) return;
-            image.sprite = TutorialSprite(fileName);
-            image.type = Image.Type.Simple;
-            image.preserveAspect = true;
-            image.color = image.sprite == null ? Color.clear : Color.white;
-        }
-
-        private RectTransform CreateTutorialImage(string name, Transform parent,
-            float left, float top, float width, float height, string fileName)
-        {
-            var rect = CreateImage(name, parent,
-                new Vector2(left / UpdatedDesignWidth, 1f - (top + height) / UpdatedDesignHeight),
-                new Vector2((left + width) / UpdatedDesignWidth, 1f - top / UpdatedDesignHeight),
-                Vector2.zero, Vector2.zero, Color.white);
-            SetTutorialImage(rect.GetComponent<Image>(), fileName);
-            return rect;
-        }
-
-        private Button CreateTutorialButton(string name, RectTransform parent,
-            float left, float top, float width, float height, string label, int fontSize, string fileName)
-        {
-            var button = CreateButton(name, parent,
-                new Vector2(left / UpdatedDesignWidth, 1f - (top + height) / UpdatedDesignHeight),
-                new Vector2((left + width) / UpdatedDesignWidth, 1f - top / UpdatedDesignHeight),
-                label, fontSize, Color.white);
-            SetTutorialImage(button.GetComponent<Image>(), fileName);
             var colors = button.colors;
             colors.normalColor = Color.white;
             colors.highlightedColor = Color.white;

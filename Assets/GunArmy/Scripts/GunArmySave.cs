@@ -34,8 +34,6 @@ namespace GunArmy
         public int CoinLevel;
         public int TotalRuns;
         public int BestKills;
-        public bool TutorialCompleted;
-        public bool RebirthGuideShown;
         public bool MusicEnabled = true;
         public bool SoundEnabled = true;
         public float MusicVolume = 1f;

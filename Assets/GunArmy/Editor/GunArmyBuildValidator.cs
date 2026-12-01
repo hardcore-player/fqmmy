@@ -44,6 +44,12 @@ namespace GunArmy.Editor
 
         private static readonly string[] RequiredSprites =
         {
+            "Assets/GunArmy/Resources/GunArmyArt/宝袋特效/宝袋金粉辉光-完整淡出版-720适配/分帧PNG/frame_01.png",
+            "Assets/GunArmy/Resources/GunArmyArt/宝袋特效/宝袋金粉辉光-完整淡出版-720适配/分帧PNG/frame_02.png",
+            "Assets/GunArmy/Resources/GunArmyArt/宝袋特效/宝袋金粉辉光-完整淡出版-720适配/分帧PNG/frame_03.png",
+            "Assets/GunArmy/Resources/GunArmyArt/宝袋特效/宝袋金粉辉光-完整淡出版-720适配/分帧PNG/frame_04.png",
+            "Assets/GunArmy/Resources/GunArmyArt/宝袋特效/宝袋金粉辉光-完整淡出版-720适配/分帧PNG/frame_05.png",
+            "Assets/GunArmy/Resources/GunArmyArt/宝袋特效/宝袋金粉辉光-完整淡出版-720适配/分帧PNG/frame_06.png",
             "Assets/GunArmy/Resources/GunArmyArt/开袋1130/底框.png",
             "Assets/GunArmy/Resources/GunArmyArt/开袋1130/开袋按钮-高110.png",
             "Assets/GunArmy/Resources/GunArmyArt/开袋1130/开袋按钮2-高110.png",
@@ -51,11 +57,11 @@ namespace GunArmy.Editor
             "Assets/GunArmy/Resources/GunArmyArt/开袋1130/紫色按键-高110.png",
             "Assets/GunArmy/Resources/GunArmyArt/1124新增/1124新增/左上标1124.png",
             "Assets/GunArmy/Resources/GunArmyArt/1124新增/1124新增/总秒伤.png",
-            "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/分隔线_560x59.png",
+
             "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/奖励展示框_552x230.png",
-            "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/步骤一教程截图_552x111.png",
-            "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/步骤二教程截图_552x312.png",
-            "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/步骤序号底_47x47.png",
+
+
+
             "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/进入侧边栏按钮_440x120.png",
             "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/在线奖励/素材PNG/分隔线_290x31.png",
             "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/在线奖励/素材PNG/右翻页按钮_48x62.png",
@@ -118,10 +124,10 @@ namespace GunArmy.Editor
             "Assets/GunArmy/Resources/GunArmyArt/Projectiles/shot_3.png",
             "Assets/GunArmy/Resources/GunArmyArt/Projectiles/shot_4.png",
             "Assets/GunArmy/Resources/GunArmyArt/Projectiles/shot_5.png",
-            "Assets/GunArmy/Resources/GunArmyArt/UI/Update20261119/Tutorial/tutorial_page_1.png",
-            "Assets/GunArmy/Resources/GunArmyArt/UI/Update20261119/Tutorial/tutorial_page_2.png",
-            "Assets/GunArmy/Resources/GunArmyArt/UI/Update20261119/Tutorial/tutorial_page_3.png",
-            "Assets/GunArmy/Resources/GunArmyArt/UI/Update20261119/Tutorial/tutorial_page_4.png",
+
+
+
+
             "Assets/GunArmy/Resources/GunArmyArt/CoinDrop1117/frame_01.png",
             "Assets/GunArmy/Resources/GunArmyArt/CoinDrop1117/frame_02.png",
             "Assets/GunArmy/Resources/GunArmyArt/CoinDrop1117/frame_03.png",
@@ -198,9 +204,25 @@ namespace GunArmy.Editor
                     {
                         framePrefix = "attack_";
                     }
-                    else if (relative.StartsWith("Enemies/Spirits/")) framePrefix = "walk_";
+                    else if (relative.StartsWith("Enemies/Spirits/"))
+                    {
+                        var parts = relative.Split('/');
+                        if (parts.Length == 4 && int.TryParse(parts[2], out var kind) &&
+                            kind >= 0 && kind < GunArmyArtifactArt.EnemyNames.Length)
+                        {
+                            relative = "交付_图片缩小_20261201/怪物运动/" +
+                                GunArmyArtifactArt.EnemyNames[kind] + "/" + parts[3];
+                            framePrefix = "walk_";
+                        }
+                    }
                     else if (relative.StartsWith("WeaponEffects/Attack/"))
-                        relative = "1127改/攻击特效透明资源/" + relative.Substring("WeaponEffects/Attack/".Length);
+                        relative = "交付_图片缩小_20261201/攻击特效透明资源/" +
+                            relative.Substring("WeaponEffects/Attack/".Length);
+                    else if (relative == "开袋1130/开袋按钮-高110.png" ||
+                        relative == "开袋1130/开袋按钮2-高110.png" ||
+                        relative == "开袋1130/星-50x50.png" ||
+                        relative == "开袋1130/紫色按键-高110.png")
+                        relative = "开袋1130/" + relative;
                     else if (relative == "UI/NewVersion/MainInterface/artifact_base.png")
                         relative = "1126改/石板.png";
                     else if (relative == "UI/NewVersion/MainInterface/rebirth_lock.png")

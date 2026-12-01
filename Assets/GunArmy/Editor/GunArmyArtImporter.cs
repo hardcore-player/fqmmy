@@ -126,8 +126,6 @@ namespace GunArmy.Editor
                 System.StringComparison.Ordinal);
             var isUpdatedUi = importer.assetPath.Contains("/UI/Delivery20260921/",
                 System.StringComparison.Ordinal);
-            var isTutorialUi = importer.assetPath.Contains("/UI/Tutorial20260923/",
-                System.StringComparison.Ordinal);
             var isFinalAdjustmentUi = importer.assetPath.Contains("/UI/FinalAdjustments20260927/",
                 System.StringComparison.Ordinal);
             var is1105UpdatedUi = importer.assetPath.Contains("/UI/Update20261105/",
@@ -140,11 +138,11 @@ namespace GunArmy.Editor
             var isBattleDesert = importer.assetPath.EndsWith("/Backgrounds/battle_desert.png",
                 System.StringComparison.Ordinal);
             var targetPixelsPerUnit = isThemeEnemy || isWeaponAnimation || isDeliveredUi || isUpdatedUi ||
-                isTutorialUi || isFinalAdjustmentUi || is1105UpdatedUi || is1111UpdatedUi ||
+                isFinalAdjustmentUi || is1105UpdatedUi || is1111UpdatedUi ||
                 isMainInterfaceUi ? 32f :
                 isSpineTexture ? 64f : 100f;
             var targetFilterMode = isDirectionalHero || isSpineTexture || isThemeEnemy || isWeaponAnimation ||
-                isDeliveredUi || isUpdatedUi || isTutorialUi || isFinalAdjustmentUi || is1105UpdatedUi ||
+                isDeliveredUi || isUpdatedUi || isFinalAdjustmentUi || is1105UpdatedUi ||
                 is1111UpdatedUi || isHudTexture || isMainInterfaceUi || isBattleDesert
                 ? FilterMode.Point
                 : FilterMode.Bilinear;

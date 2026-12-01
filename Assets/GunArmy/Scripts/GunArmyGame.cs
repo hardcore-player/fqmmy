@@ -65,12 +65,11 @@ namespace GunArmy
             -.401f, -.242f, -.080f, .083f, .242f, .406f
         };
         private const float DefenseSegmentRowViewportOffset = -.245f;
-        public bool IsPaused => mainMenu || placingTurret || tutorialActive ||
+        public bool IsPaused => mainMenu || placingTurret ||
             manualPause || interfacePause;
         public bool IsBattleInputBlocked => chestOpen || (gameUI != null && gameUI.HasBlockingInterface);
         public bool IsMainMenu => mainMenu;
         public bool IsChestOpen => chestOpen;
-        public bool IsTutorialActive => tutorialActive;
         public bool IsManuallyPaused => manualPause;
         public bool IsInterfacePaused => interfacePause;
         public long Coins => SaveData != null ? SaveData.Coins : 0L;
@@ -231,7 +230,6 @@ namespace GunArmy
         public int CurrentWave => currentWave;
         public bool CanRebirth => SaveData != null && SaveData.RebirthUnlocked &&
             currentWave >= 21;
-        public bool ShouldShowRebirthGuide => CanRebirth && !SaveData.RebirthGuideShown;
         public long RebirthCoinReward => SaveData == null ? 0L :
             GunArmyProgression.RebirthReward(currentWave, SaveData);
         public float RebirthMultiplierAfter => SaveData == null ? 1f :
@@ -254,7 +252,6 @@ namespace GunArmy
         private readonly GameObject[] worldRegionVisuals = new GameObject[8];
         private readonly GameObject[] worldRoadVisuals = new GameObject[8];
         private readonly GameObject[] enemyGateVisuals = new GameObject[8];
-        private readonly GameObject[,] roadArrowVisuals = new GameObject[8, 5];
         private Vector2 activeBasePosition = new Vector2(0f, -BaseCircleRadius);
         private int activeBaseIndex;
         private GameObject defenseRingRoot;
@@ -273,7 +270,6 @@ namespace GunArmy
         private bool chestMakeupAdPending;
         private bool offlineRewardAdPending;
         private bool mainMenu = true;
-        private bool tutorialActive;
         private bool manualPause;
         private bool interfacePause;
         private bool placingTurret;
@@ -431,8 +427,6 @@ namespace GunArmy
             worldRegionVisuals[0]?.SetActive(false);
             worldRoadVisuals[0]?.SetActive(false);
             enemyGateVisuals[0]?.SetActive(false);
-            for (var index = 0; index < 5; index++)
-                roadArrowVisuals[0, index]?.SetActive(false);
             defenseRingRoot?.SetActive(false);
             baseWarningLineRoot?.SetActive(false);
             baseCoreObject?.SetActive(false);
@@ -478,10 +472,6 @@ namespace GunArmy
             worldRoadVisuals[index] = road;
             road.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(direction.y, direction.x) * Mathf.Rad2Deg);
             CreateEnemyGate(index, basePosition, direction);
-            for (var arrowIndex = 0; arrowIndex < 5; arrowIndex++)
-            {
-                CreateRoadFlowArrow(index, arrowIndex, basePosition, direction);
-            }
         }
 
         private void CreateEnemyGate(int roadIndex, Vector2 basePosition, Vector2 outward)
@@ -505,24 +495,6 @@ namespace GunArmy
             gateRoot.AddComponent<GunArmyVisualPulse>().Configure(homeRoad ? 0.045f : 0.02f, 2.8f);
         }
 
-        private void CreateRoadFlowArrow(int roadIndex, int arrowIndex, Vector2 basePosition, Vector2 outward)
-        {
-            var arrowRoot = new GameObject($"Road Flow Arrow {roadIndex + 1}-{arrowIndex + 1}");
-            arrowRoot.transform.SetParent(transform);
-            arrowRoot.transform.position = basePosition + outward * (2.35f + arrowIndex * 1.62f);
-            arrowRoot.transform.rotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(outward.y, outward.x) * Mathf.Rad2Deg);
-            roadArrowVisuals[roadIndex, arrowIndex] = arrowRoot;
-            var color = new Color(0.3f, 0.95f, 1f, 0.72f);
-            CreateRoadBar("Arrow Shaft", arrowRoot.transform, new Vector2(0.38f, 0f),
-                new Vector2(-0.18f, 0f), 0.1f, color, -6);
-            CreateRoadBar("Arrow Head A", arrowRoot.transform, new Vector2(0.12f, 0.3f),
-                new Vector2(-0.3f, 0f), 0.1f, color, -6);
-            CreateRoadBar("Arrow Head B", arrowRoot.transform, new Vector2(0.12f, -0.3f),
-                new Vector2(-0.3f, 0f), 0.1f, color, -6);
-            arrowRoot.AddComponent<GunArmyRoadFlow>().Configure(color, arrowIndex * 0.18f,
-                roadIndex == 0 ? 0.78f : 0.25f);
-        }
-
         private void RefreshRoadOwnershipVisuals()
         {
             for (var baseIndex = 0; baseIndex < 1; baseIndex++)
@@ -539,16 +511,6 @@ namespace GunArmy
                     : new Color(0.25f, 0.62f, 0.74f, 0.24f));
                 enemyGateVisuals[baseIndex]?.GetComponent<GunArmyVisualPulse>()?.Configure(
                     isHome ? 0.045f : 0.02f, 2.8f);
-                for (var arrowIndex = 0; arrowIndex < 5; arrowIndex++)
-                {
-                    var arrow = roadArrowVisuals[baseIndex, arrowIndex];
-                    var arrowColor = isHome
-                        ? new Color(0.3f, 0.95f, 1f, 0.72f)
-                        : new Color(0.25f, 0.7f, 0.82f, 0.2f);
-                    SetVisualTreeColor(arrow, arrowColor);
-                    arrow?.GetComponent<GunArmyRoadFlow>()?.SetAppearance(arrowColor,
-                        isHome ? 0.78f : 0.25f);
-                }
             }
         }
 
@@ -1057,15 +1019,10 @@ namespace GunArmy
 
             mainMenu = false;
             BeginCurrentWave();
-            tutorialActive = !SaveData.TutorialCompleted;
             interfacePause = false;
             RefreshPauseState();
             Feedback.Play(GunArmySound.Click);
             gameUI.RefreshState();
-            if (!tutorialActive && PendingOfflineReward <= 0L)
-            {
-                gameUI.ShowWarningLineIntro();
-            }
         }
 
         private void UpdatePlayerRespawn()
@@ -1099,32 +1056,10 @@ namespace GunArmy
             gameUI.RefreshState();
         }
 
-        public void CompleteTutorial()
-        {
-            tutorialActive = false;
-            SaveData.TutorialCompleted = true;
-            GunArmySave.Save(SaveData);
-            RefreshPauseState();
-            Feedback.Play(GunArmySound.Click);
-            gameUI.RefreshState();
-            gameUI.ShowWarningLineIntro();
-        }
-
-        public void MarkRebirthGuideShown()
-        {
-            if (SaveData == null || SaveData.RebirthGuideShown)
-            {
-                return;
-            }
-
-            SaveData.RebirthGuideShown = true;
-            GunArmySave.Save(SaveData);
-        }
-
 #if UNITY_EDITOR
         public void PauseGame()
         {
-            if (mainMenu || chestOpen || placingTurret || tutorialActive)
+            if (mainMenu || chestOpen || placingTurret)
             {
                 return;
             }

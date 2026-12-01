@@ -11,7 +11,6 @@ namespace GunArmy
         private GunArmySaveData saveData;
         private float fireTimer;
         private SpriteRenderer weaponRenderer;
-        private Transform weaponPivot;
         private Sprite idleSprite;
         private Sprite[] attackSprites;
         private Vector3 idleLocalPosition;
@@ -67,7 +66,6 @@ namespace GunArmy
             turret.weapon = WeaponCatalog.Get(placement.Type);
             turret.saveData = saveData;
             turret.weaponRenderer = weaponObject.GetComponent<SpriteRenderer>();
-            turret.weaponPivot = weaponPivotObject.transform;
             turret.idleSprite = turret.weaponRenderer.sprite;
             var frameCount = GunArmyArtifactArt.AttackFrameCounts[GunArmyArtifactArt.CatalogIndex(placement.Type)];
             turret.attackSprites = new Sprite[frameCount];
@@ -97,20 +95,12 @@ namespace GunArmy
             }
 
             AdvanceFireAnimation(Time.deltaTime);
+            weaponRenderer.transform.localPosition = idleLocalPosition - Vector3.up * fireAnimationRecoil;
             var target = GunArmyEnemy.FindClosestToBase(game.BasePosition);
             if (target == null)
             {
-                AlignWeaponArtwork();
                 return;
             }
-            var delta = (Vector2)target.transform.position - (Vector2)transform.position;
-            var angle = Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg;
-            transform.localRotation = Quaternion.identity;
-            weaponPivot.localRotation = Quaternion.Euler(0f, 0f, angle);
-            weaponRenderer.flipY = delta.x < 0f;
-            weaponRenderer.transform.localRotation = Quaternion.Euler(0f, 0f,
-                GunArmyArt.WeaponArtworkAimCorrection(weapon.Type, delta.x < 0f));
-            AlignWeaponArtwork();
             fireTimer -= Time.deltaTime;
             if (fireTimer > 0.00001f || fireAnimationRemaining > 0.00001f)
             {
@@ -121,31 +111,18 @@ namespace GunArmy
             var progress = GunArmyProgression.FindOrCreate(saveData.WeaponCollection, placement.Type);
             var multiplier = DamageMultiplier(progress);
             BeginFireAnimation();
-            var muzzlePosition = GetWeaponTopCenterWorldPosition();
-            GunArmyBullet.Spawn(muzzlePosition, delta.normalized, weapon, multiplier, placement.Quality);
+            var spawnPosition = GetWeaponTopCenterWorldPosition() + Vector2.up * 0.08f;
+            var direction = (Vector2)target.transform.position - spawnPosition;
+            GunArmyBullet.Spawn(spawnPosition, direction.normalized, weapon, multiplier, placement.Quality);
             game.Feedback.PlayWeaponShot(weapon, 0.58f);
         }
 
         private Vector2 GetWeaponTopCenterWorldPosition()
         {
-            if (!hasWeaponVisibleBounds || weaponRenderer == null)
-            {
-                return weaponPivot != null ? weaponPivot.position : transform.position;
-            }
-
-            var sourcePoint = weaponVisibleTopSourcePoint;
-            if (weaponRenderer.flipY) sourcePoint.y = -sourcePoint.y;
-            return weaponRenderer.transform.TransformPoint(sourcePoint);
-        }
-
-        private void AlignWeaponArtwork()
-        {
-            // The visible center must rotate and reflect with the pixels, otherwise
-            // transparent canvas margins make the weapon orbit outside its cell.
-            var offset = idleLocalPosition;
-            if (weaponRenderer.flipY) offset.y = -offset.y;
-            weaponRenderer.transform.localPosition = weaponRenderer.transform.localRotation * offset +
-                Vector3.down * fireAnimationRecoil;
+            if (hasWeaponVisibleBounds)
+                return weaponRenderer.transform.TransformPoint(weaponVisibleTopSourcePoint);
+            var bounds = weaponRenderer.bounds;
+            return new Vector2(bounds.center.x, bounds.max.y);
         }
 
         private void BeginFireAnimation()

@@ -2,48 +2,6 @@ using UnityEngine;
 
 namespace GunArmy
 {
-    public sealed class GunArmyRoadFlow : MonoBehaviour
-    {
-        private SpriteRenderer[] renderers;
-        private Vector3 baseLocalPosition;
-        private Color baseColor;
-        private float phase;
-        private float maximumAlpha;
-
-        public void Configure(Color color, float animationPhase, float alpha)
-        {
-            renderers = GetComponentsInChildren<SpriteRenderer>(true);
-            baseLocalPosition = transform.localPosition;
-            baseColor = color;
-            phase = animationPhase;
-            maximumAlpha = alpha;
-        }
-
-        public void SetAppearance(Color color, float alpha)
-        {
-            baseColor = color;
-            maximumAlpha = alpha;
-        }
-
-        private void Update()
-        {
-            if (renderers == null || GunArmyGame.Instance == null || GunArmyGame.Instance.IsPaused)
-            {
-                return;
-            }
-
-            var progress = Mathf.Repeat(Time.time * 0.62f + phase, 1f);
-            transform.localPosition = baseLocalPosition + Vector3.left * (progress * 0.22f);
-            var alpha = maximumAlpha * Mathf.Lerp(0.32f, 1f, Mathf.Sin(progress * Mathf.PI));
-            for (var index = 0; index < renderers.Length; index++)
-            {
-                var color = baseColor;
-                color.a = alpha;
-                renderers[index].color = color;
-            }
-        }
-    }
-
     public sealed class GunArmyBaseThreatPulse : MonoBehaviour
     {
         private SpriteRenderer[] ringRenderers;

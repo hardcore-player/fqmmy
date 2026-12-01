@@ -411,23 +411,6 @@ namespace GunArmy.Editor
                     FindSceneObject(sceneObjects, "Ranking Wave Tab") == null &&
                     FindSceneObject(sceneObjects, "Damage Numbers Toggle")?.GetComponent<Button>() != null,
                     "开箱、资料、强化、设置入口已构建，游戏内不创建排行页签");
-                var tutorialArtwork = FindSceneObject(sceneObjects, "Tutorial Page Artwork")?.GetComponent<RectTransform>();
-                var tutorialClose = FindSceneObject(sceneObjects, "Close Tutorial")?.GetComponent<RectTransform>();
-                var tutorialNext = FindSceneObject(sceneObjects, "Tutorial Next")?.GetComponent<RectTransform>();
-                var tutorialCloseButton = FindSceneObject(sceneObjects, "Close Tutorial")?.GetComponent<Button>();
-                var tutorialNextButton = FindSceneObject(sceneObjects, "Tutorial Next")?.GetComponent<Button>();
-                var tutorialAssetsComplete = Resources.Load<Sprite>("GunArmyArt/UI/Tutorial20260923/tutorial_page_1") != null &&
-                    Resources.Load<Sprite>("GunArmyArt/UI/Tutorial20260923/tutorial_page_2") != null &&
-                    Resources.Load<Sprite>("GunArmyArt/UI/Tutorial20260923/tutorial_page_3") != null;
-                Add(results, "新手引导美术界面", tutorialAssetsComplete && tutorialArtwork != null &&
-                    FindSceneObject(sceneObjects, "Tutorial Title") == null &&
-                    FindSceneObject(sceneObjects, "Tutorial Text") == null &&
-                    tutorialCloseButton != null && tutorialCloseButton.image != null &&
-                    tutorialCloseButton.image.color.a <= 0.01f &&
-                    tutorialNextButton != null && tutorialNextButton.image != null &&
-                    tutorialNextButton.image.color.a <= 0.01f &&
-                    ContainsAnchors(tutorialArtwork, tutorialClose) && ContainsAnchors(tutorialArtwork, tutorialNext),
-                    "三张完整参考图作为最终画面，关闭与翻页使用透明热区且无重复动态文字");
                 Add(results, "平台分享直达", FindSceneObject(sceneObjects, "Platform Benefits") == null &&
                     FindSceneObject(sceneObjects, "Share Reward") == null,
                     "分享入口不再创建中间弹窗");
@@ -530,18 +513,6 @@ namespace GunArmy.Editor
                     waveBannerLabel != null && waveBannerLabel.alignment == TextAnchor.MiddleCenter &&
                     waveBannerLabel.color == Color.white,
                     "关卡提示使用美术修改文件夹的黑底边框，白字横纵居中");
-                var rebirthGuideBackdrop = FindSceneObject(sceneObjects, "Rebirth Guide Panel")?.GetComponent<Image>();
-                var rebirthGuideCard = FindSceneObject(sceneObjects, "Rebirth Guide Card")?.GetComponent<Image>();
-                var rebirthGuideText = FindSceneObject(sceneObjects, "Rebirth Guide Detail")?.GetComponent<Text>();
-                Add(results, "首次21关重生引导", rebirthGuideBackdrop != null &&
-                    rebirthGuideBackdrop.color.a <= 0.01f && rebirthGuideCard != null &&
-                    rebirthGuideCard.sprite != null && rebirthGuideText != null &&
-                    rebirthGuideText.text == "解锁重生功能\n重生可以提供金币倍率和大量金币\n点击其他处关闭" &&
-                    rebirthGuideText.alignment == TextAnchor.MiddleCenter &&
-                    rebirthGuideText.color == Color.white &&
-                    FindSceneObject(sceneObjects, "Open Rebirth From Guide") == null &&
-                    FindSceneObject(sceneObjects, "Dismiss Rebirth Guide")?.GetComponent<Button>() != null,
-                    "首次到达第21关时显示5秒黑底白字提示，不暂停游戏、不遮暗其他画面");
                 Add(results, "放置操作栏已移除", FindSceneObject(sceneObjects, "Placement Action Bar") == null &&
                     FindSceneObject(sceneObjects, "Pause Button") == null && FindSceneObject(sceneObjects, "Pause Panel") == null,
                     "正式玩法不再显示放置确认、取消或暂停控件");
@@ -602,7 +573,7 @@ namespace GunArmy.Editor
                     baseChestCount == 1 && FindSceneObject(sceneObjects, "Personal Base Region") != null &&
                     FindSceneObject(sceneObjects, "Central Empty Plaza") == null,
                     $"战斗道路={roadCount}，个人基地区域={regionCount}，基地宝箱={baseChestCount}");
-                Add(results, "单路进攻视觉引导", enemyGateCount == 1 && flowArrowCount == 5 &&
+                Add(results, "单路进攻战场标识", enemyGateCount == 1 && flowArrowCount == 0 &&
                     FindSceneObject(sceneObjects, "Base Defense Ring")?.GetComponent<GunArmyBaseThreatPulse>() != null &&
                     FindSceneObject(sceneObjects, "Base Warning Line")?.GetComponent<GunArmyWarningLinePulse>() != null,
                     $"出生门={enemyGateCount}，流向箭头={flowArrowCount}，基地预警环与警戒线已构建");
@@ -986,7 +957,7 @@ namespace GunArmy.Editor
             var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
             foreach (var fieldName in new[]
                      {
-                         "tutorialActive", "manualPause", "interfacePause", "chestOpen", "placingTurret"
+                         "manualPause", "interfacePause", "chestOpen", "placingTurret"
                      })
             {
                 var field = typeof(GunArmyGame).GetField(fieldName, flags);
@@ -1456,15 +1427,6 @@ namespace GunArmy.Editor
 
                 var runtimeUi = Resources.FindObjectsOfTypeAll<GunArmyUI>()
                     .FirstOrDefault(item => item != null && item.gameObject.scene.IsValid());
-                var updateGuide = typeof(GunArmyUI).GetMethod("UpdateHomeChestGuide",
-                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-                game.Player.transform.position = GunArmyGame.HomeChestPosition + Vector2.up * 4.5f;
-                updateGuide?.Invoke(runtimeUi, null);
-                var guideText = FindSceneObject(sceneObjects, "Home Chest Guide")?.GetComponent<Text>();
-                var farGuideVisible = guideText != null && guideText.gameObject.activeSelf &&
-                    guideText.text.Contains("基地宝箱") && guideText.text.Contains("米") &&
-                    guideText.text.Contains("可无限开启");
-
                 game.Player.transform.position = GunArmyGame.PlayerRespawnPosition;
                 var updateUi = typeof(GunArmyUI).GetMethod("Update",
                     System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
@@ -1539,8 +1501,6 @@ namespace GunArmy.Editor
                     nameUsesRarityColor ? $"{game.ChestOffer.DisplayName} 已应用星级颜色" : "枪械名称颜色与星级不一致");
                 Add(results, "基地宝箱无限可用状态", unlimitedVisual,
                     $"旧机会为0时亮态和无限提示={unlimitedVisual}");
-                Add(results, "远距离宝箱方向引导", farGuideVisible,
-                    farGuideVisible ? guideText.text : "远距离方向、距离或无限开启提示未显示");
                 Add(results, "底图开箱按钮图片热区", nearButtonFeedback,
                     $"按钮显示={chestButton != null && chestButton.gameObject.activeSelf}，图片可见且可交互={nearButtonFeedback}");
             }
