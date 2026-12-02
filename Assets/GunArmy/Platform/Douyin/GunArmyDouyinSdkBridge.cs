@@ -6,7 +6,7 @@ using UnityEngine;
 namespace GunArmy.Douyin
 {
     // Lives in its own assembly: the gameplay assembly never references TTSDK types.
-    internal sealed class GunArmyDouyinSdkBridge : IGunArmySdkBridge
+    internal sealed class GunArmyDouyinSdkBridge : IGunArmySidebarBridge
     {
         private const string RewardedVideoAdUnitId = "ctjagk2f1oj98j03mh";
 
@@ -39,6 +39,21 @@ namespace GunArmy.Douyin
             TT.InitSDK();
             initialized = true;
             CreateRewardedVideoAd();
+        }
+
+        public void OpenSidebar(Action<bool> completed)
+        {
+            TT.CheckScene(TTSideBar.SceneEnum.SideBar, supported =>
+            {
+                if (!supported)
+                {
+                    completed(false);
+                    return;
+                }
+                var data = new JsonData();
+                data["scene"] = "sidebar";
+                TT.NavigateToScene(data, () => completed(true), () => { }, (_, __) => completed(false));
+            }, () => { }, (_, __) => completed(false));
         }
 
         public void Login(Action<bool> completed)

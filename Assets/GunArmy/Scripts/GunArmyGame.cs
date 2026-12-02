@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using Random = UnityEngine.Random;
@@ -228,6 +229,7 @@ namespace GunArmy
         public GunArmyFeedback Feedback { get; private set; }
         public GunArmyNetworkClient NetworkClient { get; private set; }
         public int CurrentWave => currentWave;
+        public const int RebirthUnlockAfterWave = 20;
         public bool CanRebirth => SaveData != null && SaveData.RebirthUnlocked &&
             currentWave >= 21;
         public long RebirthCoinReward => SaveData == null ? 0L :
@@ -800,6 +802,27 @@ namespace GunArmy
             Feedback?.Play(GunArmySound.Click);
             gameUI?.RefreshState();
             return true;
+        }
+
+        public void EquipStrongestWeapons()
+        {
+            var strongest = SaveData.WeaponCollection
+                .Where(progress => progress != null && progress.Unlocked)
+                .OrderByDescending(progress => GunArmyProgression.GetDps(WeaponCatalog.Get(progress.Type), progress))
+                .ThenBy(progress => progress.Type)
+                .Take(DefenseSegmentCount)
+                .Select(progress => new GunArmyTurretPlacementData
+                {
+                    SlotIndex = WeaponCatalog.GetFixedSlotIndex(progress.Type),
+                    Type = progress.Type,
+                    Quality = progress.Quality
+                }).ToList();
+            SaveData.Turrets = strongest;
+            RebuildDeployedTurrets();
+            GunArmySave.Save(SaveData);
+            SyncNetworkProfile();
+            Feedback?.Play(GunArmySound.Click);
+            gameUI?.RefreshState();
         }
 
         public bool TryUnequipWeapon(WeaponType weaponType)
@@ -1499,7 +1522,7 @@ namespace GunArmy
             {
                 currentWave++;
             }
-            if (currentWave > 20)
+            if (currentWave > RebirthUnlockAfterWave)
             {
                 SaveData.RebirthUnlocked = true;
             }
@@ -1903,13 +1926,8 @@ namespace GunArmy
                 }
             }
 
-            if (placement == null)
-            {
-                placement = new GunArmyTurretPlacementData { Type = chestOffer.Type };
-                SaveData.Turrets.Add(placement);
-            }
-            placement.SlotIndex = WeaponCatalog.GetFixedSlotIndex(chestOffer.Type);
-            placement.Quality = progress.Quality;
+            if (placement != null)
+                placement.Quality = progress.Quality;
 
             chestOpen = false;
             chestOfferRequiresReveal = false;

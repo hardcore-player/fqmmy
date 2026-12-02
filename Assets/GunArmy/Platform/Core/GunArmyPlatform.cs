@@ -45,6 +45,11 @@ namespace GunArmy
         void OnApplicationPause(bool paused);
     }
 
+    public interface IGunArmySidebarBridge : IGunArmySdkBridge
+    {
+        void OpenSidebar(Action<bool> completed);
+    }
+
     public static class GunArmyPlatformBridgeRegistry
     {
         public static IGunArmySdkBridge Current { get; private set; }

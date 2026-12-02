@@ -59,6 +59,10 @@ namespace GunArmy.Editor
             "Assets/GunArmy/Resources/GunArmyArt/1124新增/1124新增/总秒伤.png",
 
             "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/奖励展示框_552x230.png",
+            "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/步骤一教程截图_552x111.png",
+            "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/步骤二教程截图_552x312.png",
+            "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/步骤序号底_47x47.png",
+            "Assets/GunArmy/Resources/GunArmyArt/1127改/四类弹窗-适配拆分素材/入口奖励/素材PNG/分隔线_560x59.png",
 
 
 
