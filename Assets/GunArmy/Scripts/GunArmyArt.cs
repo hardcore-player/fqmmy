@@ -203,14 +203,15 @@ namespace GunArmy
             string[] names =
             {
                 "backpack_header", "backpack_equipped_panel", "backpack_catalog_panel",
-                "backpack_cell_frame", "backpack_capacity_frame", "backpack_filter_menu",
-                "backpack_cell_frame", "backpack_section_icon", "backpack_star",
+                null, "backpack_capacity_frame", "backpack_filter_menu",
+                null, "backpack_section_icon", "backpack_star",
                 null, "backpack_section_label", "backpack_button_filter",
-                "backpack_button_equip", "backpack_button_info", "backpack_button_remove",
+                null, null, null,
                 "backpack_page_previous", "backpack_page_next", "backpack_page_frame"
             };
             if (index < 0 || index >= names.Length) return null;
             if (index == 9) return Update20261105VibrationCheck;
+            if (names[index] == null) return null;
             if (update20261105BackpackParts[index] == null)
                 update20261105BackpackParts[index] = Resources.Load<Sprite>(
                     "GunArmyArt/UI/Update20261105/BackpackParts/" + names[index]);
