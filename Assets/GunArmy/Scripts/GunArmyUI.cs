@@ -253,8 +253,9 @@ namespace GunArmy
         private readonly Outline[] profileShowcaseOutlines = new Outline[6];
         private readonly Text[] profileShowcaseCounts = new Text[6];
         private readonly Text[] backpackCatalogNames = new Text[9];
-        private Text rebirthHint;
-        private float rebirthHintUntil;
+        private RectTransform stageHintFrame;
+        private Text stageHintText;
+        private float stageHintUntil;
         private readonly Image[] backpackCatalogIcons = new Image[9];
         private readonly int[] backpackPageWeaponIndices = new int[9];
         private int backpackPage;
@@ -266,6 +267,7 @@ namespace GunArmy
         private GameObject backpackDetailPanel;
         private GameObject backpackDetailDismissArea;
         private Button backpackDetailActionButton;
+        private Image backpackEquipDisabledShade;
         private Image backpackDetailFrame;
         private const string BackpackArtPath = "GunArmyArt/背包素材改/背包素材改/PNG素材/";
         private int backpackDetailWeaponIndex = -1;
@@ -551,7 +553,7 @@ namespace GunArmy
             CreateBackpackPartImage("Backpack Header", panel, 0, 0f, 0f, 720f, 218f);
             CreateBackpackPartImage("Equipped Area Panel", panel, 1, 24f, 184f, 672f, 402f);
             CreateBackpackPartImage("Catalog Area Panel", panel, 2, 24f, 580f, 672f, 735f);
-            var capacity = CreateBackpackPartImage("Backpack Capacity Frame", panel, 4, 508f, 82f, 160f, 48f);
+            var capacity = CreateBackpackPartImage("Backpack Capacity Frame", panel, 4, 126f, 82f, 160f, 48f);
             capacity.GetComponent<Image>().preserveAspect = true;
             // The delivered plaques include transparent margins. Allow room for their
             // visible inner border as well as the text, rather than sizing to the canvas.
@@ -761,6 +763,11 @@ namespace GunArmy
             backpackDetailActionButton = CreateButton("Backpack Expanded Detail Action", artwork,
                 new Vector2(.10f, .19f), new Vector2(.90f, .50f), string.Empty, 18, Color.clear);
             SetTransparentHitArea(backpackDetailActionButton);
+            backpackEquipDisabledShade = CreateImage("Backpack Equip Disabled Shade", artwork,
+                new Vector2(21f / 180f, 35f / 145f), new Vector2(155f / 180f, 68f / 145f),
+                Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, .65f)).GetComponent<Image>();
+            backpackEquipDisabledShade.raycastTarget = false;
+            backpackEquipDisabledShade.enabled = false;
             backpackDetailActionButton.onClick.AddListener(ApplyBackpackDetailAction);
 
             SetModalActive(backpackDetailPanel, false);
@@ -1339,17 +1346,10 @@ namespace GunArmy
             rebirthLockImage.sprite = Resources.Load<Sprite>("GunArmyArt/UI/NewVersion/MainInterface/rebirth_lock");
             rebirthLockImage.preserveAspect = true;
             rebirthLockImage.raycastTarget = false;
-            rebirthLockImage.gameObject.SetActive(!game.SaveData.RebirthUnlocked);
+            rebirthLockImage.gameObject.SetActive(!game.CanRebirth);
             rebirthButtonText = rebirthButton.GetComponentInChildren<Text>();
             rebirthButtonText.gameObject.SetActive(false);
             rebirthButton.onClick.AddListener(OpenRebirth);
-            rebirthHint = CreateText("Rebirth Unlock Hint", controls, new Vector2(.50f, .21f),
-                new Vector2(.97f, .26f), Vector2.zero, Vector2.zero, string.Empty,
-                25, TextAnchor.MiddleCenter, FontStyle.Bold, Color.white);
-            rebirthHint.gameObject.AddComponent<Outline>().effectColor = Color.black;
-            rebirthHint.gameObject.SetActive(false);
-
-
             waveBanner = CreateImage("Wave Banner", informationRoot,
                 new Vector2(StageFrameLeft / UpdatedDesignWidth, stageBottom),
                 new Vector2((StageFrameLeft + StageSpriteWidth) / UpdatedDesignWidth, frameTop),
@@ -1371,13 +1371,29 @@ namespace GunArmy
             waveBannerText.raycastTarget = false;
             waveBannerReveal = waveBanner.AddComponent<GunArmyUIReveal>();
             // The battle HUD uses one consistent gold treatment. This also covers
-            // runtime-only labels such as rebirth and the selected turret detail.
+            // runtime-only labels such as the selected turret detail.
             foreach (var hudText in hudPanel.GetComponentsInChildren<Text>(true))
             {
                 hudText.color = HudGoldColor;
             }
             waveBannerText.color = new Color32(72, 39, 51, 255);
             coinText.color = multiplierText.color = Color.black;
+
+            var hintAnchor = new Vector2(.5f, stageBottom);
+            stageHintFrame = CreateImage("Stage Hint", informationRoot, hintAnchor, hintAnchor,
+                Vector2.zero, Vector2.zero, new Color32(52, 36, 66, 240));
+            stageHintFrame.pivot = new Vector2(.5f, 1f);
+            stageHintFrame.anchoredPosition = new Vector2(0f, -8f);
+            var hintImage = stageHintFrame.GetComponent<Image>();
+            hintImage.sprite = GunArmyVisuals.GetRoundedRectSprite();
+            hintImage.type = Image.Type.Sliced;
+            hintImage.pixelsPerUnitMultiplier = 2f;
+            hintImage.raycastTarget = false;
+            stageHintText = CreateText("Stage Hint Text", stageHintFrame, Vector2.zero, Vector2.one,
+                new Vector2(18f, 8f), new Vector2(-18f, -8f), string.Empty,
+                23, TextAnchor.MiddleCenter, FontStyle.Bold, new Color32(255, 232, 199, 255));
+            stageHintText.resizeTextForBestFit = false;
+            stageHintFrame.gameObject.SetActive(false);
         }
 
         private void BuildRewardSidebar(RectTransform parent)
@@ -2767,16 +2783,26 @@ namespace GunArmy
             button.colors = colors;
         }
 
+        private void ShowStageHint(string message)
+        {
+            if (stageHintFrame == null) return;
+            stageHintText.text = message;
+            stageHintFrame.gameObject.SetActive(true);
+            var maxWidth = ((RectTransform)stageHintFrame.parent).rect.width * .64f;
+            var width = Mathf.Min(stageHintText.preferredWidth + 36f, maxWidth);
+            stageHintFrame.sizeDelta = new Vector2(width, 48f);
+            stageHintFrame.sizeDelta = new Vector2(width, Mathf.Max(48f, stageHintText.preferredHeight + 16f));
+            stageHintUntil = Time.unscaledTime + 2f;
+        }
+
         private void OpenRebirth()
         {
             if (!game.CanRebirth)
             {
-                if (rebirthHint != null)
-                {
-                    rebirthHint.text = $"第{GunArmyGame.RebirthUnlockAfterWave}关之后解锁";
-                    rebirthHint.gameObject.SetActive(true);
-                    rebirthHintUntil = Time.unscaledTime + 2f;
-                }
+                var wave = GunArmyGame.RebirthUnlockAfterWave;
+                ShowStageHint(game.SaveData.RebirthUnlocked
+                    ? $"到达第{wave + 1}关后可重生"
+                    : $"第{wave}关之后解锁");
                 return;
             }
 
@@ -2812,8 +2838,8 @@ namespace GunArmy
                 return;
             }
 
-            if (rebirthHint != null && rebirthHint.gameObject.activeSelf && Time.unscaledTime >= rebirthHintUntil)
-                rebirthHint.gameObject.SetActive(false);
+            if (stageHintFrame != null && stageHintFrame.gameObject.activeSelf && Time.unscaledTime >= stageHintUntil)
+                stageHintFrame.gameObject.SetActive(false);
             if (chestRollActive) UpdateChestRoll();
             else if (chestPanel != null && chestPanel.activeSelf && game.IsChestOpen)
                 RefreshChestActions(game.ChestOfferPrice);
@@ -3135,7 +3161,6 @@ namespace GunArmy
                 rectTransform.anchoredPosition += new Vector2(
                     visibleWidth * normalizedScale * horizontalShiftFraction, 0f);
             }
-            GunArmyWeaponEffect.AttachUI(image, weaponType);
         }
 
         private void UpdatePlacementHudVisibility()
@@ -3204,23 +3229,16 @@ namespace GunArmy
                 return;
             }
 
-            var colors = rebirthButton.colors;
-            var disabledTint = game.SaveData.RebirthUnlocked
-                ? new Color(0.55f, 0.55f, 0.55f, 0.82f)
-                : new Color(0.55f, 0.55f, 0.55f, 1f);
-            if (colors.disabledColor != disabledTint)
-            {
-                colors.disabledColor = disabledTint;
-                rebirthButton.colors = colors;
-            }
+            var canRebirth = game.CanRebirth;
+            rebirthButton.image.color = canRebirth ? Color.white : new Color(.55f, .55f, .55f, 1f);
             rebirthButton.interactable = true;
             if (rebirthLockImage != null)
-                rebirthLockImage.gameObject.SetActive(!game.SaveData.RebirthUnlocked);
+                rebirthLockImage.gameObject.SetActive(!canRebirth);
             if (!game.SaveData.RebirthUnlocked)
             {
                 rebirthButtonText.text = "第20关解锁";
             }
-            else if (!game.CanRebirth)
+            else if (!canRebirth)
             {
                 rebirthButtonText.text = "到21关可用";
             }
@@ -3306,6 +3324,7 @@ namespace GunArmy
             backpackDetailFrame.sprite = Resources.Load<Sprite>(BackpackArtPath + (equipped ? "卸下框" : "装备框"));
             backpackDetailActionButton.gameObject.SetActive(progress.Unlocked);
             backpackDetailActionButton.interactable = equipped || canEquip;
+            backpackEquipDisabledShade.enabled = progress.Unlocked && !equipped && !canEquip;
         }
 
         private static void ConfigureProfileProgressFill(Image image)

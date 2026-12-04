@@ -159,21 +159,29 @@ namespace GunArmy
             return sprites[Mathf.Clamp((int)facing, 0, sprites.Length - 1)];
         }
         public static Sprite Coin => OpenBagCoinStack;
-        private static readonly Sprite[] bulletArtwork = new Sprite[5];
-        // Delivered projectile forms: arc, flame, focused light, ring, spirit diamond.
-        // Indexed by the artifact catalog, independently of legacy gun traits and save IDs.
+        private static readonly string[] BulletArtworkPaths =
+        {
+            "子弹发光优化_50x50_20261204/01_原造型优化_50x50/1_青蓝扇形",
+            "子弹发光优化_50x50_20261204/01_原造型优化_50x50/2_金色拖尾",
+            "子弹发光优化_50x50_20261204/01_原造型优化_50x50/3_金色梭形",
+            "子弹发光优化_50x50_20261204/01_原造型优化_50x50/4_青蓝光环",
+            "子弹发光优化_50x50_20261204/01_原造型优化_50x50/5_紫色菱晶",
+            "子弹发光优化_50x50_20261204/02_新增造型_50x50/6_驱邪飞符",
+            "子弹发光优化_50x50_20261204/02_新增造型_50x50/7_青雷矢",
+            "子弹发光优化_50x50_20261204/02_新增造型_50x50/8_幽焰灵火",
+        };
+        private static readonly Sprite[] bulletArtwork = new Sprite[BulletArtworkPaths.Length];
+        // Indexed by the artifact catalog, independently of legacy save IDs.
         private static readonly int[] artifactBulletForms =
         {
-            0, 4, 0, 3, 3, 0, 4, 0, 2, 3,
-            3, 3, 0, 0, 0, 2, 4, 2, 1, 4,
-            3, 1, 4, 4, 1, 1, 3, 0, 3, 1,
-            1, 3, 3, 4, 4, 2, 3, 4, 4, 0
+            0, 5, 2, 3, 2, 6, 4, 5, 2, 3,
+            3, 3, 0, 0, 2, 2, 5, 3, 1, 6,
+            6, 1, 4, 5, 7, 7, 1, 0, 3, 7,
+            7, 3, 3, 4, 4, 2, 3, 6, 4, 0,
         };
 
-        public static int BulletArtworkIndex(WeaponType type)
-        {
-            return artifactBulletForms[GunArmyArtifactArt.CatalogIndex(type)];
-        }
+        public static int BulletArtworkIndex(WeaponType type) =>
+            artifactBulletForms[GunArmyArtifactArt.CatalogIndex(type)];
 
         public static float BulletArtworkSize(WeaponType type)
         {
@@ -181,10 +189,12 @@ namespace GunArmy
             return index == 0 ? .58f : index == 3 ? .46f : index == 4 ? .40f : .42f;
         }
 
+        public static IEnumerable<string> RequiredBulletArtworkPaths() => BulletArtworkPaths;
+
         public static Sprite BulletArtwork(WeaponType type)
         {
             var index = BulletArtworkIndex(type);
-            return Load(ref bulletArtwork[index], $"GunArmyArt/Projectiles/shot_{index + 1}");
+            return Load(ref bulletArtwork[index], "GunArmyArt/" + BulletArtworkPaths[index]);
         }
 
         private static readonly Sprite[] coinDropFrames = new Sprite[8];

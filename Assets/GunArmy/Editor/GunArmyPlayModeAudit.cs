@@ -110,7 +110,7 @@ namespace GunArmy.Editor
                     GunArmyArt.GetWeaponReference(item.Type) != null);
                 Add(results, "40种枪械与参考图片", catalogValid && referenceCount == 40,
                     $"目录={WeaponCatalog.All.Length}，唯一类型={catalogTypes.Distinct().Count()}，唯一槽位={fixedSlots.Distinct().Count()}，参考图={referenceCount}");
-                var combatPaths = GunArmyArtifactArt.RequiredPaths().Concat(GunArmyWeaponEffectData.RequiredPaths()).ToArray();
+                var combatPaths = GunArmyArtifactArt.RequiredPaths().Concat(GunArmyArt.RequiredBulletArtworkPaths()).ToArray();
                 var combatSpritesValid = combatPaths.Length == 278 && combatPaths.All(path =>
                     Resources.Load<Sprite>("GunArmyArt/" + path) != null);
                 Add(results, "法器攻击与怪物运动素材", combatSpritesValid,

@@ -84,7 +84,7 @@ namespace GunArmy.Editor
         {
             var compressionChanged = ConfigureUncompressedTexture(importer);
             if (importer.assetPath.Contains("/Weapons/Artifacts/", System.StringComparison.Ordinal) ||
-                importer.assetPath.Contains("/WeaponEffects/", System.StringComparison.Ordinal) ||
+                importer.assetPath.Contains("/子弹发光优化_50x50_20261204/", System.StringComparison.Ordinal) ||
                 importer.assetPath.Contains("/Enemies/Spirits/", System.StringComparison.Ordinal))
             {
                 // FullRect preserves the shared animation canvas and pivot between frames.

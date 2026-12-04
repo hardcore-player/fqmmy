@@ -67,33 +67,21 @@ namespace GunArmy.Editor
         {
             GunArmyArtReimporter.EnsureImported();
             var errors = new List<string>();
-            var paths = GunArmyArtifactArt.RequiredPaths().Concat(GunArmyWeaponEffectData.RequiredPaths()).ToArray();
+            var paths = GunArmyArtifactArt.RequiredPaths().Concat(GunArmyArt.RequiredBulletArtworkPaths()).ToArray();
             foreach (var path in paths)
                 if (Resources.Load<Sprite>("GunArmyArt/" + path) == null) errors.Add("Missing Sprite: " + path);
-            if (GunArmyWeaponEffectData.RequiredPaths().Distinct().Count() != 15)
-                errors.Add("Expected 15 distinct attack-effect sprites.");
+            if (GunArmyArt.RequiredBulletArtworkPaths().Distinct().Count() != 8 ||
+                WeaponCatalog.All.Select(weapon => GunArmyArt.BulletArtworkIndex(weapon.Type)).Distinct().Count() != 8)
+                errors.Add("Expected eight projectile sprites in use.");
             for (var i = 0; i < WeaponCatalog.All.Length; i++)
-                if (GunArmyArtifactArt.CatalogIndex(WeaponCatalog.All[i].Type) != i ||
-                    WeaponCatalog.All[i].DisplayName != GunArmyArtifactArt.WeaponNames[i])
-                    errors.Add("Catalog mapping mismatch: " + i);
-            if (string.Join(",", GunArmyWeaponEffectData.StarNames) != "厚土,御风,玄冰,幽冥,烈焰,雷霆,纯阳")
-                errors.Add("Star effect order mismatch.");
-            foreach (var weapon in WeaponCatalog.All)
             {
-                var effectFrames = GunArmyWeaponEffectData.Frames(weapon.Type);
-                var times = GunArmyWeaponEffectData.FrameDurations(weapon.Type);
-                if (effectFrames.Length != 5 || effectFrames.Any(item => item == null) ||
-                    times.Length != 5 || times.Any(item => item <= 0f))
-                    errors.Add("Effect frame/timing mismatch: " + weapon.DisplayName);
+                var weapon = WeaponCatalog.All[i];
+                if (GunArmyArtifactArt.CatalogIndex(weapon.Type) != i ||
+                    weapon.DisplayName != GunArmyArtifactArt.WeaponNames[i] || GunArmyArt.BulletArtwork(weapon.Type) == null)
+                    errors.Add("Weapon or projectile mapping mismatch: " + i);
             }
-            if (WeaponCatalog.All.Select(weapon => GunArmyWeaponEffectData.StarColor(weapon.Type))
-                    .Distinct().Count() != 7)
-                errors.Add("Expected a distinct effect color for each of the seven stars.");
-            if (GunArmyWeaponEffectData.Shape(WeaponType.AutoSniper) != GunArmyWeaponEffectShape.Ring)
-                errors.Add("紫金铃 must use the ring effect.");
-
             var text = errors.Count == 0
-                ? $"PASS: {paths.Distinct().Count()} combat sprites; 40 weapon/effect mappings; seven distinct star colors."
+                ? $"PASS: {paths.Distinct().Count()} combat sprites; 40 weapon mappings to eight projectile sprites."
                 : string.Join("\n", errors);
             File.WriteAllText("Library/GunArmyCombatArtAudit.txt", text, Encoding.UTF8);
             if (errors.Count > 0) throw new InvalidOperationException(text);

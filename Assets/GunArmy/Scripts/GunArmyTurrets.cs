@@ -75,7 +75,6 @@ namespace GunArmy
             turret.weaponVisibleTopSourcePoint = visibleTopSourcePoint;
             turret.hasWeaponVisibleBounds = hasVisibleBounds;
             turret.fireTimer = Random.Range(0f, turret.FireInterval);
-            GunArmyWeaponEffect.AttachWorld(turret.weaponRenderer, placement.Type);
             return turret;
         }
 

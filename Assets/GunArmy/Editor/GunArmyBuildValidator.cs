@@ -126,11 +126,6 @@ namespace GunArmy.Editor
             "Assets/GunArmy/Resources/GunArmyArt/UI/Update20261105/BackpackParts/backpack_page_next.png",
             "Assets/GunArmy/Resources/GunArmyArt/UI/Update20261105/BackpackParts/backpack_page_frame.png",
             "Assets/GunArmy/Resources/GunArmyArt/UI/Update20261117/WaveBanner/panel.png",
-            "Assets/GunArmy/Resources/GunArmyArt/Projectiles/shot_1.png",
-            "Assets/GunArmy/Resources/GunArmyArt/Projectiles/shot_2.png",
-            "Assets/GunArmy/Resources/GunArmyArt/Projectiles/shot_3.png",
-            "Assets/GunArmy/Resources/GunArmyArt/Projectiles/shot_4.png",
-            "Assets/GunArmy/Resources/GunArmyArt/Projectiles/shot_5.png",
 
 
 
@@ -222,9 +217,6 @@ namespace GunArmy.Editor
                             framePrefix = "walk_";
                         }
                     }
-                    else if (relative.StartsWith("WeaponEffects/Attack/"))
-                        relative = "交付_图片缩小_20261201/攻击特效透明资源/" +
-                            relative.Substring("WeaponEffects/Attack/".Length);
                     else if (relative == "开袋1130/开袋按钮-高110.png" ||
                         relative == "开袋1130/开袋按钮2-高110.png" ||
                         relative == "开袋1130/星-50x50.png" ||
@@ -296,7 +288,7 @@ namespace GunArmy.Editor
             }
             // Current spirit/artefact art replaces the retired gun and Spine sets.
             var combatPaths = new List<string>(GunArmyArtifactArt.RequiredPaths());
-            combatPaths.AddRange(GunArmyWeaponEffectData.RequiredPaths());
+            combatPaths.AddRange(GunArmyArt.RequiredBulletArtworkPaths());
             foreach (var relative in combatPaths)
             {
                 var path = "Assets/GunArmy/Resources/GunArmyArt/" + relative + ".png";
