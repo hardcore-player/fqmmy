@@ -44,6 +44,7 @@ namespace GunArmy.Editor
 
         private static readonly string[] RequiredSprites =
         {
+            "Assets/GunArmy/Resources/GunArmyArt/UI/StageHint/提示底框.png",
             "Assets/GunArmy/Resources/GunArmyArt/背包素材改/背包素材改/PNG素材/信息.png",
             "Assets/GunArmy/Resources/GunArmyArt/背包素材改/背包素材改/PNG素材/卸下.png",
             "Assets/GunArmy/Resources/GunArmyArt/背包素材改/背包素材改/PNG素材/卸下框.png",

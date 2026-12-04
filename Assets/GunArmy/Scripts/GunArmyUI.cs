@@ -1381,18 +1381,18 @@ namespace GunArmy
 
             var hintAnchor = new Vector2(.5f, stageBottom);
             stageHintFrame = CreateImage("Stage Hint", informationRoot, hintAnchor, hintAnchor,
-                Vector2.zero, Vector2.zero, new Color32(52, 36, 66, 240));
+                Vector2.zero, Vector2.zero, Color.white);
             stageHintFrame.pivot = new Vector2(.5f, 1f);
             stageHintFrame.anchoredPosition = new Vector2(0f, -8f);
             var hintImage = stageHintFrame.GetComponent<Image>();
-            hintImage.sprite = GunArmyVisuals.GetRoundedRectSprite();
+            hintImage.sprite = Resources.Load<Sprite>("GunArmyArt/UI/StageHint/提示底框");
             hintImage.type = Image.Type.Sliced;
-            hintImage.pixelsPerUnitMultiplier = 2f;
             hintImage.raycastTarget = false;
             stageHintText = CreateText("Stage Hint Text", stageHintFrame, Vector2.zero, Vector2.one,
-                new Vector2(18f, 8f), new Vector2(-18f, -8f), string.Empty,
+                new Vector2(64f, 8f), new Vector2(-65f, -8f), string.Empty,
                 23, TextAnchor.MiddleCenter, FontStyle.Bold, new Color32(255, 232, 199, 255));
             stageHintText.resizeTextForBestFit = false;
+            stageHintText.gameObject.AddComponent<Outline>().effectColor = new Color32(0, 0, 0, 190);
             stageHintFrame.gameObject.SetActive(false);
         }
 
@@ -2789,7 +2789,8 @@ namespace GunArmy
             stageHintText.text = message;
             stageHintFrame.gameObject.SetActive(true);
             var maxWidth = ((RectTransform)stageHintFrame.parent).rect.width * .64f;
-            var width = Mathf.Min(stageHintText.preferredWidth + 36f, maxWidth);
+            var padding = stageHintText.rectTransform.offsetMin.x - stageHintText.rectTransform.offsetMax.x;
+            var width = Mathf.Min(stageHintText.preferredWidth + padding, maxWidth);
             stageHintFrame.sizeDelta = new Vector2(width, 48f);
             stageHintFrame.sizeDelta = new Vector2(width, Mathf.Max(48f, stageHintText.preferredHeight + 16f));
             stageHintUntil = Time.unscaledTime + 2f;
