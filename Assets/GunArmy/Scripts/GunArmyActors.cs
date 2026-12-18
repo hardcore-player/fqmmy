@@ -277,8 +277,7 @@ namespace GunArmy
 
         private void FireWeapon(WeaponData weapon, WeaponProgressData progress, Vector2 direction)
         {
-            var levelMultiplier = Mathf.Pow(2f, Mathf.Max(0, progress.Level - 1)) *
-                GunArmyProgression.QualityMultiplier(progress.Quality);
+            var levelMultiplier = GunArmyProgression.DamageFactor(progress.Level, progress.Quality);
             var projectileCount = weapon.ProjectileCount;
             var startAngle = projectileCount > 1 ? -weapon.SpreadAngle * 0.5f : 0f;
             var angleStep = projectileCount > 1
@@ -300,7 +299,7 @@ namespace GunArmy
         public void Equip(WeaponData weapon, WeaponQuality quality = WeaponQuality.Normal)
         {
             var progress = GunArmyProgression.FindOrCreate(progressionData.WeaponCollection, weapon.Type);
-            GunArmyProgression.ApplyDuplicate(progress, quality);
+            GunArmyProgression.Acquire(progressionData, progress, quality);
             Weapon = weapon;
             WeaponLevel = progress.Level;
             fireTimers[(int)weapon.Type] = 0f;
@@ -313,6 +312,9 @@ namespace GunArmy
             {
                 GunArmyVisuals.SetColor(gunVisual.gameObject, Weapon.Color);
             }
+            if (progressionData != null)
+                GunArmyQualityFx.Bind(gunVisual.GetComponent<SpriteRenderer>(), Weapon.Type,
+                    GunArmyProgression.FindOrCreate(progressionData.WeaponCollection, Weapon.Type).Quality);
         }
 
         public void TakeDamage(float damage)
@@ -339,18 +341,18 @@ namespace GunArmy
         public const float GlobalMoveSpeedMultiplier = 0.6f;
 
         public EnemyType Type { get; private set; }
-        public bool IsElite => Type == EnemyType.Elite;
+        public bool IsElite => Type == EnemyType.Elite || BalanceClass == GunArmyEnemyBalanceClass.Assault;
         public bool IsBoss => Type == EnemyType.Boss;
-        public float MaxHealth { get; private set; }
-        public float Health { get; private set; }
+        public double MaxHealth { get; private set; }
+        public double Health { get; private set; }
         public float HitRadius { get; private set; }
         public float MoveSpeed => moveSpeed;
         public GunArmyEnemyBalanceClass BalanceClass { get; private set; }
-        public int CoinReward { get; private set; }
+        public long CoinReward { get; private set; }
         public GunArmyEnemyTheme Theme { get; private set; }
 
         private float moveSpeed;
-        private float baseMoveSpeed;
+
         private bool followsScheduledRoute;
         private float spawnBottomOffset;
         private float distanceTravelled;
@@ -368,22 +370,30 @@ namespace GunArmy
         private float healthBarWidth;
         private float healthBarDisplayTimer;
         private int spiritKind;
+        public int SpiritKind => spiritKind;
         private int movementFrame;
         private float movementFrameTimer;
         private bool isDying;
+        internal bool DefeatCredited;
         public static GunArmyEnemy Spawn(
             Vector2 position,
             EnemyType type,
             float difficultyMultiplier = 1f,
-            float maximumHealthOverride = -1f,
+            double maximumHealthOverride = -1d,
             GunArmyEnemyBalanceClass balanceClass = GunArmyEnemyBalanceClass.Normal,
-            int coinReward = -1,
+            long coinReward = -1,
             GunArmyEnemyTheme? themeOverride = null,
-            int variantSeed = int.MinValue)
+            int variantSeed = int.MinValue, int spirit = -1)
         {
             GetArchetype(type, out var displayName, out var size, out var color,
                 out var baseHealth, out var baseSpeed);
-            // Keep gameplay balance unchanged while scaling the enemy presentation uniformly.
+            // Resolve the wave once, including for a reused pool entry.
+            int level = GunArmyGame.Instance != null ? GunArmyGame.Instance.CurrentWave : 1;
+            if (type == EnemyType.Boss)
+            {
+                size = .72f * GunArmyLevelDesign.BossScale(level);
+                baseSpeed = GunArmyLevelDesign.GruntSpeed * GunArmyLevelDesign.BossSpeedRatio(level);
+            }
             var displaySize = size * 1.5f;
             var enemyObject = GunArmyPool.SpawnBlock(
                 "Enemy_" + type,
@@ -412,23 +422,18 @@ namespace GunArmy
                 ? maximumHealthOverride
                 : baseHealth * difficultyMultiplier;
             enemy.Health = enemy.MaxHealth;
-            enemy.baseMoveSpeed = balanceClass == GunArmyEnemyBalanceClass.Weight
-                ? 2.05f * 0.65f
-                : baseSpeed * Mathf.Lerp(1f, 1.18f, difficultyMultiplier - 1f);
-            enemy.moveSpeed = enemy.baseMoveSpeed * GlobalMoveSpeedMultiplier;
-            enemy.followsScheduledRoute = false;
-            enemy.distanceTravelled = 0f;
+            enemy.ResetMovement(level, baseSpeed, difficultyMultiplier);
             enemy.HitRadius = displaySize * 0.52f;
             enemyObject.transform.position = GunArmyGame.ClampEnemyToRoad(position, enemy.HitRadius);
             enemy.flashTimer = 0f;
             enemy.baseColor = color;
             enemy.isDying = false;
+            enemy.DefeatCredited = false;
             enemy.bodyRenderer = enemyObject.GetComponent<SpriteRenderer>();
-            // Every spawn draws independently from all ten delivered spirits.
-            enemy.spiritKind = Random.Range(0, GunArmyArtifactArt.EnemyNames.Length);
+            enemy.spiritKind = spirit >= 0 ? spirit : GunArmyLevelDesign.MainKind(Mathf.Max(1, level));
             enemy.movementFrame = 0;
             enemy.movementFrameTimer = GunArmyArtifactArt.EnemyFrameDuration(enemy.spiritKind, enemy.movementFrame);
-            enemyObject.name = GunArmyArtifactArt.EnemyNames[enemy.spiritKind];
+            enemyObject.name = enemy.IsBoss ? GunArmyLevelDesign.BossTitle(enemy.spiritKind) : GunArmyArtifactArt.EnemyNames[enemy.spiritKind];
             enemy.bodyRenderer.flipX = false;
             enemy.bodyRenderer.flipY = false;
             enemy.bodyRenderer.enabled = true;
@@ -448,7 +453,22 @@ namespace GunArmy
             return enemy;
         }
 
-        internal void AlignAboveViewport(Camera camera)
+        private void ResetMovement(int level, float baseSpeed, float difficultyMultiplier)
+        {
+            float speed = BalanceClass == GunArmyEnemyBalanceClass.Weight
+                ? GunArmyLevelDesign.GruntSpeed * GunArmyLevelDesign.HeavySpeedScale
+                : BalanceClass == GunArmyEnemyBalanceClass.Assault
+                    ? baseSpeed * GunArmyLevelDesign.AssaultSpeedScale
+                    : baseSpeed * Mathf.Lerp(1f, 1.18f, difficultyMultiplier - 1f);
+            float waveScale = BalanceClass == GunArmyEnemyBalanceClass.Mechanism
+                ? 1f : GunArmyLevelDesign.WaveSpeedScale(level);
+            moveSpeed = speed * GlobalMoveSpeedMultiplier * waveScale;
+            followsScheduledRoute = false;
+            distanceTravelled = 0f;
+            spawnBottomOffset = 0f;
+        }
+
+        internal void AlignAboveViewport(Camera camera, float lag = 0f)
         {
             // Spawn and pool reuse have already set the current sprite, scale and shadow.
             var shadow = transform.Find("Ground Shadow").GetComponent<SpriteRenderer>();
@@ -457,6 +477,8 @@ namespace GunArmy
             float pixelHeight = 2f * camera.orthographicSize / camera.pixelHeight;
             spawnBottomOffset = transform.position.y - bottom;
             transform.position += Vector3.up * (top.y + pixelHeight - bottom);
+            distanceTravelled = -lag;
+            transform.position += Vector3.up * lag;
             followsScheduledRoute = true;
         }
 
@@ -495,7 +517,7 @@ namespace GunArmy
                 return;
             }
 
-            var ratio = MaxHealth <= 0f ? 0f : Mathf.Clamp01(Health / MaxHealth);
+            var ratio = MaxHealth <= 0f ? 0f : Mathf.Clamp01((float)(Health / MaxHealth));
             var fillWidth = healthBarWidth * ratio;
             healthBarFill.localScale = new Vector3(fillWidth, 0.09f, 1f);
             healthBarFill.localPosition = new Vector3((fillWidth - healthBarWidth) * 0.5f, 0f, 0f);
@@ -529,7 +551,7 @@ namespace GunArmy
                 case EnemyType.Boss:
                     displayName = "Boss"; size = 1.8f; color = new Color(0.75f, 0.06f, 0.12f); health = 1650f; speed = 1.28f; break;
                 default:
-                    displayName = "Grunt"; size = 0.72f; color = new Color(1f, 0.25f, 0.22f); health = 36f; speed = 2.05f; break;
+                    displayName = "Grunt"; size = 0.72f; color = new Color(1f, 0.25f, 0.22f); health = 36f; speed = GunArmyLevelDesign.GruntSpeed; break;
             }
         }
 
@@ -592,14 +614,29 @@ namespace GunArmy
             const float referenceHeight = 2f * GunArmyGame.ArenaHalfHeight;
             float referenceDistance = referenceHeight * (1f - GunArmyGame.DefenseWallViewportY)
                 + referenceHeight / 1280f + spawnBottomOffset - HitRadius;
-            distanceTravelled += moveSpeed * Mathf.Max(0f, deltaTime);
+            float dt = Mathf.Max(0f, deltaTime);
 
             var next = transform.position;
             float top = camera.ViewportToWorldPoint(new Vector3(.5f, 1f,
                 next.z - camera.transform.position.z)).y;
             float spawnY = top + spawnBottomOffset + 2f * camera.orthographicSize / camera.pixelHeight;
             float wallY = area.yMin + HitRadius;
-            next.y = Mathf.Lerp(spawnY, wallY, distanceTravelled / referenceDistance);
+            // The evil spirit keeps its combat speed from spawn. Other bosses
+            // retain the timed approach through the non-targetable lane.
+            const int evilSpiritKind = 9;
+            if (IsBoss && spiritKind != evilSpiritKind)
+            {
+                float entry = referenceDistance * Mathf.InverseLerp(spawnY, wallY, area.yMax - HitRadius);
+                if (distanceTravelled < entry)
+                {
+                    float speed = Mathf.Max(moveSpeed, entry / 1.6f);
+                    float approach = Mathf.Min(dt, (entry - distanceTravelled) / speed);
+                    distanceTravelled += speed * approach;
+                    dt -= approach;
+                }
+            }
+            distanceTravelled += moveSpeed * dt;
+            next.y = Mathf.LerpUnclamped(spawnY, wallY, distanceTravelled / referenceDistance);
             transform.position = next;
             return distanceTravelled >= referenceDistance;
         }
@@ -652,11 +689,13 @@ namespace GunArmy
                 return;
             }
 
-            Health -= damage;
+            if (!(damage > 0f)) return;
+            if (float.IsInfinity(damage)) damage = float.MaxValue;
+            Health = System.Math.Max(0d, Health - damage);
             if (healthBarRoot != null)
             {
                 healthBarDisplayTimer = 1.5f;
-                healthBarRoot.SetActive(true);
+                healthBarRoot.SetActive(!IsBoss);
                 UpdateHealthBarVisual();
             }
             flashTimer = HitFlashDuration;
@@ -756,7 +795,7 @@ namespace GunArmy
     {
         public static readonly List<GunArmyBullet> Active = new List<GunArmyBullet>();
 
-        private readonly HashSet<int> hitEnemyIds = new HashSet<int>();
+        private readonly HashSet<GunArmyEnemy> hitEnemyIds = new HashSet<GunArmyEnemy>();
         private Vector2 direction;
         private float speed;
         private float damage;
@@ -839,7 +878,7 @@ namespace GunArmy
                     continue;
                 }
 
-                var enemyId = enemy.GetInstanceID();
+                var enemyId = enemy;
                 if (hitEnemyIds.Contains(enemyId))
                 {
                     continue;
@@ -851,7 +890,8 @@ namespace GunArmy
                     hitEnemyIds.Add(enemyId);
                     enemy.TakeDamage(damage, direction);
                     GunArmyGame.Instance.Feedback.PlayWeaponHit(WeaponType);
-                    if (!piercing)
+                    // Defeating the last boss can remove the whole escort rank.
+                    if (!piercing || GunArmyEnemy.Active.Count == 0)
                     {
                         GunArmyPool.Despawn(gameObject);
                         return;

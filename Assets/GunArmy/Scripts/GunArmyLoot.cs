@@ -37,13 +37,12 @@ namespace GunArmy
 
     public sealed class GunArmyCoin : GunArmyPickup
     {
-        private long value;
         private SpriteRenderer coinRenderer;
         private float animationElapsed;
         private Vector3 dropPosition;
         private const float FlightDuration = 0.55f;
 
-        public static void Spawn(Vector2 position, long value)
+        public static void Spawn(Vector2 position)
         {
             var coinObject = GunArmyPool.SpawnBlock(
                 "Coin",
@@ -62,7 +61,6 @@ namespace GunArmy
             {
                 coin = coinObject.AddComponent<GunArmyCoin>();
             }
-            coin.value = value;
             coin.coinRenderer = coinObject.GetComponent<SpriteRenderer>();
             coin.animationElapsed = 0f;
             coin.dropPosition = coinObject.transform.position;
@@ -91,7 +89,7 @@ namespace GunArmy
 
         protected override void Collect()
         {
-            GunArmyGame.Instance.AddCoins(value);
+            // Visual only. The defeat handler already credited the wallet.
             GunArmyGame.Instance.Feedback.Play(GunArmySound.Coin, 0.45f);
 
             GunArmyPool.Despawn(gameObject);

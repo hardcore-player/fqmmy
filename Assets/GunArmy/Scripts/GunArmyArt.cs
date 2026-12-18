@@ -464,6 +464,14 @@ namespace GunArmy
             if (cache == null)
             {
                 cache = Resources.Load<Sprite>(path);
+
+#if UNITY_EDITOR
+                if (cache == null && path.StartsWith("GunArmyArt/子弹发光优化_50x50_20261204/"))
+                {
+                    cache = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(
+                        "Assets/GunArmy/Resources/" + path + ".png");
+                }
+#endif
                 if (cache == null)
                 {
                     var texture = Resources.Load<Texture2D>(path);

@@ -16,8 +16,9 @@ namespace GunArmy
     public sealed class GunArmySaveData
     {
         public int SaveVersion = 14;
-        public int PermanentCoins = 120;
-        public long Coins = 120;
+        public int EnhancedDraws, TutorialDraws;
+        public int PermanentCoins;
+        public long Coins;
         public int CurrentWave = 1;
         public int HighestWave = 1;
         public int Luck = 1;
@@ -53,6 +54,7 @@ namespace GunArmy
         public List<string> FriendPlayerIds = new List<string>();
         public int ChestOpenChances;
         public bool HasPendingChestOffer;
+        public long PendingChestOfferPrice;
         public WeaponType PendingChestOfferType = WeaponType.Pistol;
         public WeaponQuality PendingChestOfferQuality = WeaponQuality.Normal;
         public bool FirstChestOfferGenerated;
@@ -80,117 +82,116 @@ namespace GunArmy
         public static GunArmySaveData Load()
         {
             var sourceKey = FindStoredSave(out var storedJson);
-            if (sourceKey == null)
-            {
-                var newData = new GunArmySaveData();
-                Normalize(newData);
-                newData.Turrets.Add(new GunArmyTurretPlacementData
-                {
-                    SlotIndex = WeaponCatalog.GetFixedSlotIndex(WeaponType.Pistol),
-                    Type = WeaponType.Pistol,
-                    Quality = WeaponQuality.Normal
-                });
-                Save(newData);
-                return newData;
-            }
+            // Only an absent key creates a new game. Never replace an unreadable save.
+            var data = sourceKey == null ? CreateNew() : Deserialize(storedJson,
+                int.Parse(sourceKey.Substring(sourceKey.LastIndexOf('v') + 1)));
+            if (sourceKey != SaveKey) Save(data);
+            return data;
+        }
 
-            try
+        public static GunArmySaveData CreateNew()
+        {
+            var data = new GunArmySaveData();
+            data.Turrets.Add(new GunArmyTurretPlacementData
             {
-                var data = JsonUtility.FromJson<GunArmySaveData>(storedJson);
-                if (data == null)
-                {
-                    var newData = new GunArmySaveData();
-                    Normalize(newData);
-                    Save(newData);
-                    return newData;
-                }
-                if (data.SaveVersion < 1)
-                {
-                    data.SaveVersion = 1;
-                    data.SoundEnabled = true;
-                    data.VibrationEnabled = true;
-                }
-                if (data.SaveVersion < 2)
-                {
-                    data.LowPerformanceMode = false;
-                }
-                if (data.SaveVersion < 3)
-                {
-                    data.Coins = Mathf.Max(0, data.PermanentCoins);
-                    data.CurrentWave = 1;
-                    data.HighestWave = 1;
-                    data.CoinMultiplier = 1f;
-                }
-                if (data.SaveVersion < 4)
-                {
-                    data.LastActiveUtcTicks = DateTime.UtcNow.Ticks;
-                }
-                if (data.SaveVersion < 5)
-                {
-                    MigrateTurrets(data);
-                }
-                if (data.SaveVersion < 6)
-                {
-                    data.Luck = Mathf.Max(1, data.Luck);
-                    data.PendingOfflineReward = 0L;
-                    data.PendingOfflineMinutes = 0;
-                }
-                if (data.SaveVersion < 7)
-                {
-                    data.FriendPlayerIds = new List<string>();
-                }
-                if (data.SaveVersion < 8)
-                {
-                    data.ChestOpenChances = 0;
-                }
-                if (data.SaveVersion < 9)
-                {
-                    data.MusicEnabled = true;
-                }
-                if (data.SaveVersion < 10)
-                {
-                    data.CampaignCompleted = false;
-                }
-                if (data.SaveVersion < 11)
-                {
-                    data.DamageNumbersEnabled = true;
-                }
-                if (data.SaveVersion < 12)
-                {
-                    data.HasPendingChestOffer = false;
-                    data.PendingChestOfferType = WeaponType.Pistol;
-                    data.PendingChestOfferQuality = WeaponQuality.Normal;
-                }
-                if (data.SaveVersion < 13)
-                {
-                    data.MusicVolume = 1f;
-                    data.SoundVolume = 1f;
-                }
-                if (data.SaveVersion < 14)
-                {
-                    data.FirstChestOfferGenerated = true;
-                }
-                Normalize(data);
-                if (sourceKey != SaveKey)
-                {
-                    Save(data);
-                }
-                return data;
-            }
-            catch (Exception)
+                SlotIndex = WeaponCatalog.GetFixedSlotIndex(WeaponType.Pistol),
+                Type = WeaponType.Pistol,
+                Quality = WeaponQuality.Normal
+            });
+            Normalize(data);
+            return data;
+        }
+
+        // Pure codec shared by local storage and isolated migration checks.
+        public static GunArmySaveData Deserialize(string json, int sourceVersion = CurrentSaveVersion)
+        {
+            if (string.IsNullOrWhiteSpace(json) || !json.TrimStart().StartsWith("{"))
+                throw new FormatException("Invalid GunArmy save");
+            var data = new GunArmySaveData { SaveVersion = sourceVersion };
+            JsonUtility.FromJsonOverwrite(json, data);
+            if (data.SaveVersion > CurrentSaveVersion)
+                throw new NotSupportedException("Newer GunArmy save version");
+            data.WeaponCollection?.RemoveAll(p => p == null);
+            if (data.SaveVersion < 1)
             {
-                var newData = new GunArmySaveData();
-                Normalize(newData);
-                Save(newData);
-                return newData;
+                data.SaveVersion = 1;
+                data.SoundEnabled = true;
+                data.VibrationEnabled = true;
             }
+            if (data.SaveVersion < 2)
+            {
+                data.LowPerformanceMode = false;
+            }
+            if (data.SaveVersion < 3)
+            {
+                data.Coins = Mathf.Max(0, data.PermanentCoins);
+                data.CurrentWave = 1;
+                data.HighestWave = 1;
+                data.CoinMultiplier = 1f;
+            }
+            if (data.SaveVersion < 4)
+            {
+                data.LastActiveUtcTicks = DateTime.UtcNow.Ticks;
+            }
+            if (data.SaveVersion < 5 && (data.Turrets == null || data.Turrets.Count == 0))
+            {
+                MigrateTurrets(data);
+            }
+            if (data.SaveVersion < 6)
+            {
+                data.Luck = Mathf.Max(1, data.Luck);
+                data.PendingOfflineReward = 0L;
+                data.PendingOfflineMinutes = 0;
+            }
+            if (data.SaveVersion < 7)
+            {
+                data.FriendPlayerIds = new List<string>();
+            }
+            if (data.SaveVersion < 8)
+            {
+                data.ChestOpenChances = 0;
+            }
+            if (data.SaveVersion < 9)
+            {
+                data.MusicEnabled = true;
+            }
+            if (data.SaveVersion < 10)
+            {
+                data.CampaignCompleted = false;
+            }
+            if (data.SaveVersion < 11)
+            {
+                data.DamageNumbersEnabled = true;
+            }
+            if (data.SaveVersion < 12)
+            {
+                data.HasPendingChestOffer = false;
+                data.PendingChestOfferType = WeaponType.Pistol;
+                data.PendingChestOfferQuality = WeaponQuality.Normal;
+            }
+            if (data.SaveVersion < 13)
+            {
+                data.MusicVolume = 1f;
+                data.SoundVolume = 1f;
+            }
+            if (data.SaveVersion < 14)
+            {
+                data.FirstChestOfferGenerated = true;
+            }
+            Normalize(data);
+            return data;
+        }
+
+        public static string Serialize(GunArmySaveData data)
+        {
+            Normalize(data);
+            return JsonUtility.ToJson(data);
         }
 
         public static void Save(GunArmySaveData data)
         {
-            Normalize(data);
             data.LastActiveUtcTicks = DateTime.UtcNow.Ticks;
-            var json = JsonUtility.ToJson(data);
+            var json = Serialize(data);
             GunArmyPlatformService.SetLocalString(SaveKey, json);
             GunArmyPlatformService.Current?.SaveCloud(json, _ => { });
         }
@@ -242,6 +243,8 @@ namespace GunArmy
                 0, WeaponCatalog.All.Length - 1);
             data.PendingChestOfferQuality = (WeaponQuality)Mathf.Clamp((int)data.PendingChestOfferQuality,
                 (int)WeaponQuality.Normal, (int)WeaponQuality.Ultimate);
+            data.EnhancedDraws = Mathf.Clamp(data.EnhancedDraws, 0, GunArmyEconomy.BoostDrawCount);
+            if (!data.HasPendingChestOffer) data.PendingChestOfferPrice = 0;
             if (data.FriendPlayerIds == null) data.FriendPlayerIds = new List<string>();
             var friendIds = new HashSet<string>();
             for (var index = data.FriendPlayerIds.Count - 1; index >= 0; index--)
@@ -257,6 +260,7 @@ namespace GunArmy
                 data.LastActiveUtcTicks = DateTime.UtcNow.Ticks;
             }
             if (data.WeaponCollection == null) data.WeaponCollection = new List<WeaponProgressData>();
+            data.WeaponCollection.RemoveAll(p => p == null);
             foreach (var weapon in WeaponCatalog.All)
             {
                 var progress = GunArmyProgression.FindOrCreate(data.WeaponCollection, weapon.Type);
@@ -266,7 +270,16 @@ namespace GunArmy
                     (int)WeaponQuality.Normal, (int)WeaponQuality.Ultimate);
             }
             GunArmyProgression.FindOrCreate(data.WeaponCollection, WeaponType.Pistol).Unlocked = true;
+            foreach (var p in data.WeaponCollection)
+            {
+                p.AcquiredQualities &= 0x7f;
+                if (p.Unlocked) p.AcquiredQualities |= 1 << (int)p.Quality;
+            }
             NormalizeTurrets(data);
+            // Older offers stored only type and quality. Recover the price once.
+            if (data.HasPendingChestOffer && data.PendingChestOfferPrice <= 0)
+                data.PendingChestOfferPrice = GunArmyEconomy.Price(data,
+                    WeaponCatalog.Get(data.PendingChestOfferType), data.PendingChestOfferQuality);
         }
 
         private static void MigrateTurrets(GunArmySaveData data)
@@ -314,48 +327,28 @@ namespace GunArmy
                 var turretQuality = (WeaponQuality)Mathf.Clamp((int)turret.Quality,
                     (int)WeaponQuality.Normal, (int)WeaponQuality.Ultimate);
                 if (turretQuality > progress.Quality) progress.Quality = turretQuality;
-                turret.SlotIndex = WeaponCatalog.GetFixedSlotIndex(turret.Type);
+                progress.AcquiredQualities |= 1 << (int)progress.Quality;
                 turret.Quality = progress.Quality;
                 normalized.Add(turret);
             }
 
+            // Reserve valid positions before repairing duplicate or obsolete slots.
+            var occupied = new bool[GunArmyGame.TurretSlotCount];
+            foreach (var turret in normalized)
+            {
+                int slot = turret.SlotIndex;
+                if (slot < 0 || slot >= occupied.Length || occupied[slot]) turret.SlotIndex = -1;
+                else occupied[slot] = true;
+            }
+            foreach (var turret in normalized)
+            {
+                if (turret.SlotIndex >= 0) continue;
+                int preferred = WeaponCatalog.GetFixedSlotIndex(turret.Type);
+                turret.SlotIndex = occupied[preferred] ? Array.IndexOf(occupied, false) : preferred;
+                occupied[turret.SlotIndex] = true;
+            }
             data.Turrets.Clear();
             data.Turrets.AddRange(normalized);
-        }
-
-        private static void MigrateLegacyOverflowTurrets(List<GunArmyTurretPlacementData> turrets)
-        {
-            var occupied = new bool[GunArmyGame.TurretSlotCount];
-            for (var index = turrets.Count - 1; index >= 0; index--)
-            {
-                var turret = turrets[index];
-                var validType = turret != null && (int)turret.Type >= 0 &&
-                    (int)turret.Type < WeaponCatalog.All.Length;
-                if (validType && turret.SlotIndex >= 0 && turret.SlotIndex < GunArmyGame.TurretSlotCount &&
-                    !occupied[turret.SlotIndex])
-                {
-                    occupied[turret.SlotIndex] = true;
-                }
-            }
-
-            for (var index = turrets.Count - 1; index >= 0; index--)
-            {
-                var turret = turrets[index];
-                var validType = turret != null && (int)turret.Type >= 0 &&
-                    (int)turret.Type < WeaponCatalog.All.Length;
-                if (!validType || turret.SlotIndex < GunArmyGame.TurretSlotCount || turret.SlotIndex >= 42)
-                {
-                    continue;
-                }
-
-                for (var slot = 0; slot < occupied.Length; slot++)
-                {
-                    if (occupied[slot]) continue;
-                    turret.SlotIndex = slot;
-                    occupied[slot] = true;
-                    break;
-                }
-            }
         }
 
         public static void AddCoins(GunArmySaveData data, long amount)

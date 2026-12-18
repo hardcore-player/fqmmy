@@ -66,6 +66,7 @@ namespace GunArmy
             turret.weapon = WeaponCatalog.Get(placement.Type);
             turret.saveData = saveData;
             turret.weaponRenderer = weaponObject.GetComponent<SpriteRenderer>();
+            GunArmyQualityFx.Bind(turret.weaponRenderer, placement.Type, placement.Quality);
             turret.idleSprite = turret.weaponRenderer.sprite;
             var frameCount = GunArmyArtifactArt.AttackFrameCounts[GunArmyArtifactArt.CatalogIndex(placement.Type)];
             turret.attackSprites = new Sprite[frameCount];
@@ -156,8 +157,7 @@ namespace GunArmy
 
         private float DamageMultiplier(WeaponProgressData progress)
         {
-            return Mathf.Pow(2f, Mathf.Max(0, progress.Level - 1)) *
-                GunArmyProgression.QualityMultiplier(placement.Quality);
+            return GunArmyProgression.DamageFactor(progress.Level, placement.Quality);
         }
 
         private float FireInterval => weapon.FireInterval;

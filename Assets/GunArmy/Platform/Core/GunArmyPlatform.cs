@@ -153,13 +153,17 @@ namespace GunArmy
     internal sealed class GunArmyEditorPlatform : IGunArmyPlatform
     {
         public string PlatformName => "Editor Mock";
+#if UNITY_EDITOR
         public bool SupportsRewardedVideo => true;
+#else
+        public bool SupportsRewardedVideo => false;
+#endif
         public bool SupportsShare => true;
         public bool SupportsPurchase => true;
         public bool SupportsFriendLeaderboard => false;
         public void Initialize() { }
         public void Login(Action<bool> completed) => completed?.Invoke(true);
-        public void ShowRewardedVideo(Action<bool> completed) => completed?.Invoke(true);
+        public void ShowRewardedVideo(Action<bool> completed) => completed?.Invoke(SupportsRewardedVideo);
         public void Share(Action<bool> completed) => completed?.Invoke(true);
         public void Purchase(string productId, Action<bool> completed) => completed?.Invoke(!string.IsNullOrEmpty(productId));
         public void LoadFriendLeaderboard(Action<GunArmyLeaderboardEntry[]> completed) => completed?.Invoke(null);

@@ -275,26 +275,16 @@ namespace GunArmy.Editor
                 Add(results, "平台本地进度持久化", platformPersistenceApi,
                     platformPersistenceApi ? "存档与游客身份通过平台本地存储读写" : "平台本地存储接口不完整");
                 Add(results, "幸运值规则", game.SaveData.Luck >= 1, $"当前幸运={game.SaveData.Luck}");
-                var weaponChanceTotal = WeaponCatalog.All.Sum(item =>
-                    GunArmyProgression.GetWeaponOfferChance(item, game.SaveData.Luck));
-                var qualityChanceTotal = Enumerable.Range(0, (int)WeaponQuality.Ultimate + 1).Sum(index =>
-                    GunArmyProgression.GetQualityOfferChance((WeaponQuality)index, game.CurrentWave));
-                var luckRaisesRareOffers =
-                    GunArmyProgression.GetWeaponOfferChance(WeaponCatalog.Get(WeaponType.PlasmaRifle), 10) >
-                    GunArmyProgression.GetWeaponOfferChance(WeaponCatalog.Get(WeaponType.PlasmaRifle), 1) &&
-                    GunArmyProgression.GetWeaponOfferChance(WeaponCatalog.Pistol, 10) <
-                    GunArmyProgression.GetWeaponOfferChance(WeaponCatalog.Pistol, 1);
-                var laterWavesRaiseTopQuality =
-                    GunArmyProgression.GetQualityOfferChance(WeaponQuality.Ultimate, 30) >
-                    GunArmyProgression.GetQualityOfferChance(WeaponQuality.Ultimate, 1);
-                var rarityTableMatchesDesign =
-                    Mathf.Approximately(GunArmyProgression.GetRarityOfferChance(WeaponRarity.Common, 1), 0.58f) &&
-                    Mathf.Approximately(GunArmyProgression.GetRarityOfferChance(WeaponRarity.Ultimate, 1), 0.002f) &&
-                    Mathf.Approximately(GunArmyProgression.GetRarityOfferChance(WeaponRarity.Ultimate, 40), 0.05f);
-                Add(results, "宝箱概率规则", Mathf.Abs(weaponChanceTotal - 1f) < 0.001f &&
-                    Mathf.Abs(qualityChanceTotal - 1f) < 0.001f && luckRaisesRareOffers &&
-                    laterWavesRaiseTopQuality && rarityTableMatchesDesign,
-                    $"枪械总和={weaponChanceTotal:P1}，稀有度总和={qualityChanceTotal:P1}，星级表={rarityTableMatchesDesign}，波次影响稀有度={laterWavesRaiseTopQuality}");
+                var sampleProgress = game.SaveData.WeaponCollection.First(p => p.Type == WeaponType.Pistol);
+                var qualityChanceTotal = Enumerable.Range(0, 7).Sum(i =>
+                    GunArmyEconomy.QualityChance(game.SaveData, sampleProgress, (WeaponQuality)i));
+                var early = new GunArmySaveData { HighestWave = 1 };
+                var late = new GunArmySaveData { HighestWave = 30 };
+                var initial = new WeaponProgressData { Unlocked = true, AcquiredQualities = 1 };
+                var growth = GunArmyEconomy.QualityChance(late, initial, WeaponQuality.Ultimate) >
+                    GunArmyEconomy.QualityChance(early, initial, WeaponQuality.Ultimate);
+                Add(results, "宝箱品质概率", System.Math.Abs(qualityChanceTotal - 1) < 1e-10 && growth,
+                    $"品质概率合计={qualityChanceTotal:P1}，历史最高关影响品质={growth}");
                 Add(results, "七档稀有度售价与经验", GunArmyProgression.QualityPriceMultiplier(WeaponQuality.Ultimate) == 5000000L &&
                     GunArmyProgression.QualityMultiplier(WeaponQuality.Ultimate) == 1000f &&
                     GunArmyProgression.QualityExperience(WeaponQuality.Ultimate) == 1000,
@@ -447,23 +437,12 @@ namespace GunArmy.Editor
                     1, new GunArmySaveData { CoinMultiplier = 1f });
                 var chestMakeupLimitWave200 = GunArmyProgression.ChestMakeupDifferenceLimit(
                     GunArmyLevelDesign.MaximumLevel, new GunArmySaveData { CoinMultiplier = 1f });
-                var chestMakeupEligibility =
-                    GunArmyProgression.ChestMakeupDifferenceMinimum == 50000L &&
-                    chestMakeupLimitWave1 == 50000L &&
-                    chestMakeupLimitWave200 > chestMakeupLimitWave1 &&
-                    GunArmyProgression.CanMakeUpChestDifference(0L, 49999L, 100000L) &&
-                    GunArmyProgression.CanMakeUpChestDifference(0L, 50000L, 100000L) &&
-                    GunArmyProgression.CanMakeUpChestDifference(120L, 50000L, 100000L) &&
-                    GunArmyProgression.CanMakeUpChestDifference(100000L, 200000L, 100000L) &&
-                    !GunArmyProgression.CanMakeUpChestDifference(99999L, 200000L, 100000L) &&
-                    !GunArmyProgression.CanMakeUpChestDifference(200L, 200L, 100L) &&
-                    GunArmyProgression.ChestMakeupAmount(0L, 49999L, 100000L) == 50000L &&
-                    GunArmyProgression.ChestMakeupAmount(0L, 60000L, 100000L) == 60000L &&
-                    GunArmyProgression.ChestMakeupAmount(0L, 100001L, 100000L) == 0L;
-                var chestMakeupPurchaseSample = new GunArmySaveData { Coins = 100L };
-                GunArmySave.AddCoins(chestMakeupPurchaseSample, 100L);
-                var chestMakeupClearsCoins = GunArmySave.TrySpendCoins(chestMakeupPurchaseSample, 200L) &&
-                    chestMakeupPurchaseSample.Coins == 0L;
+                var chestMakeupEligibility = chestMakeupLimitWave1 == long.MaxValue &&
+                    chestMakeupLimitWave200 == long.MaxValue &&
+                    GunArmyProgression.ChestMakeupAmount(0,1120000000000000000L,chestMakeupLimitWave1) == 1120000000000000000L &&
+                    GunArmyProgression.ChestMakeupAmount(199,200,chestMakeupLimitWave1) == 1 &&
+                    !GunArmyProgression.CanMakeUpChestDifference(200,200,chestMakeupLimitWave1);
+                var chestMakeupClearsCoins = GunArmyPurchaseChecks.Check().StartsWith("PASS");
                 var chestMakeupLayoutValid = chestBuyLayout != null && chestSkipLayout != null &&
                     chestMakeupLayout != null &&
                     chestBuyLayout.anchorMin == chestMakeupLayout.anchorMin &&
@@ -479,7 +458,7 @@ namespace GunArmy.Editor
                     typeof(GunArmyGame).GetMethod("WatchAdToMakeUpChestDifference") != null &&
                     typeof(GunArmyGame).GetMethod("CompleteChestOfferReveal") != null &&
                     chestMakeupEligibility && chestMakeupClearsCoins && chestMakeupLayoutValid,
-                    $"补差价上限=最高波次重生收益×2，最低50000；第1波={chestMakeupLimitWave1}，第200波={chestMakeupLimitWave200}");
+                    $"按实际差额补齐，无关卡金额门槛；第1波={chestMakeupLimitWave1}，第200波={chestMakeupLimitWave200}");
                 var openBagSprites = new[]
                 {
                     "panel", "star_plaque", "divider", "bag", "sparkle", "button_buy", "button_skip",
@@ -761,46 +740,41 @@ namespace GunArmy.Editor
                 Math.Abs(priceOne - 20d) < 0.01d &&
                 Math.Abs(price120 - 200000000d) / 200000000d < 0.000001d &&
                 Math.Abs(price200 - 224000000000d) / 224000000000d < 0.000001d;
-            var healthValid = Mathf.Approximately(
-                    GunArmyLevelDesign.EnemyHealth(1, GunArmyEnemyBalanceClass.Normal), 8.4f) &&
-                Mathf.Approximately(
-                    GunArmyLevelDesign.EnemyHealth(1, GunArmyEnemyBalanceClass.Weight), 26.6f) &&
-                Mathf.Approximately(
-                    GunArmyLevelDesign.EnemyHealth(120, GunArmyEnemyBalanceClass.Normal), 8000000f) &&
-                Mathf.Approximately(
-                    GunArmyLevelDesign.EnemyHealth(120, GunArmyEnemyBalanceClass.Weight), 25000000f) &&
-                GunArmyLevelDesign.EnemyHealth(20, GunArmyEnemyBalanceClass.Boss1) >
-                    GunArmyLevelDesign.EnemyHealth(20, GunArmyEnemyBalanceClass.Weight) &&
-                GunArmyLevelDesign.EnemyHealth(40, GunArmyEnemyBalanceClass.Boss2) >
-                    GunArmyLevelDesign.EnemyHealth(40, GunArmyEnemyBalanceClass.Boss1);
-            var plansValid = levelOne.BatchCount == 4 && levelOne.NormalCount == 8 &&
+            var healthValid = GunArmyLevelDesign.EnemyHealth(1, GunArmyEnemyBalanceClass.Normal) == 3 &&
+                GunArmyLevelDesign.EnemyHealth(1, GunArmyEnemyBalanceClass.Weight) == 9 &&
+                GunArmyLevelDesign.EnemyHealth(120, GunArmyEnemyBalanceClass.Normal) == 155000 &&
+                GunArmyLevelDesign.EnemyHealth(120, GunArmyEnemyBalanceClass.Weight) == 465000 &&
+                GunArmyLevelDesign.EnemyHealth(20, GunArmyEnemyBalanceClass.Boss1) == 11285 &&
+                GunArmyLevelDesign.EnemyHealth(40, GunArmyEnemyBalanceClass.Boss2) == 44400 &&
+                GunArmyLevelDesign.EnemyHealth(2, GunArmyEnemyBalanceClass.Boss1) == 31 &&
+                GunArmyLevelDesign.EnemyHealth(200, GunArmyEnemyBalanceClass.Boss2) == 1480000000;
+            var plansValid = levelOne.BatchCount == 4 && levelOne.NormalCount == 10 &&
                 levelOne.WeightCount == 0 && Mathf.Approximately(levelOne.UnitInterval, 1.2f) &&
-                levelTwo.NormalCount == 20 && levelTwo.WeightCount == 1 &&
+                levelTwo.NormalCount == 25 && levelTwo.WeightCount == 1 &&
                 Mathf.Approximately(levelTwo.UnitInterval, 0.35f) &&
-                level199.BatchCount == 8 && level199.NormalCount == 83 &&
-                level199.WeightCount == 20 && !level199.IsBossLevel &&
-                level20.IsBossLevel && !level20.UsesBoss2Health && level20.TotalPlannedCount == 30 &&
+                level199.BatchCount == 8 && level199.NormalCount == 104 &&
+                level199.WeightCount == 20 && level199.BossCount == 2 &&
+                level20.IsBossLevel && level20.UsesBoss2Health && level20.TotalPlannedCount == 37 &&
                 level40.IsBossLevel && level40.UsesBoss2Health &&
-                level60.IsBossLevel && !level60.UsesBoss2Health &&
+                level60.IsBossLevel && level60.UsesBoss2Health &&
                 level80.IsBossLevel && level80.UsesBoss2Health &&
-                level100.IsBossLevel && !level100.UsesBoss2Health &&
+                level100.IsBossLevel && level100.UsesBoss2Health &&
                 level120.IsBossLevel && level120.UsesBoss2Health &&
-                level140.IsBossLevel && !level140.UsesBoss2Health &&
+                level140.IsBossLevel && level140.UsesBoss2Health &&
                 level160.IsBossLevel && level160.UsesBoss2Health &&
-                level180.IsBossLevel && !level180.UsesBoss2Health &&
+                level180.IsBossLevel && level180.UsesBoss2Health &&
                 level200.IsBossLevel && level200.UsesBoss2Health &&
-                level200.BatchCount == 8 && level200.NormalCount == 84 &&
-                level200.WeightCount == 20 && level200.TotalPlannedCount == 105;
+                level200.BatchCount == 8 && level200.NormalCount == 105 &&
+                level200.WeightCount == 20 && level200.TotalPlannedCount == 126;
             var spiritArtValid = Enumerable.Range(0, 10).All(kind =>
                 Enumerable.Range(0, 6).All(frame => GunArmyArtifactArt.EnemyFrame(kind, frame) != null));
             var visibleSpirits = GunArmyEnemy.Active.All(enemy =>
                 enemy.GetComponent<SpriteRenderer>()?.sprite != null);
             Add(results, "运行中怪物模型可见", visibleSpirits, "活动怪物使用交付序列帧");
-            var rewardsValid = GunArmyLevelDesign.BaseCoinReward(1, GunArmyEnemyBalanceClass.Normal) == 1 &&
-                GunArmyLevelDesign.BaseCoinReward(1, GunArmyEnemyBalanceClass.Weight) == 2 &&
-                GunArmyLevelDesign.BaseCoinReward(120, GunArmyEnemyBalanceClass.Normal) == 57 &&
-                GunArmyLevelDesign.BaseCoinReward(200, GunArmyEnemyBalanceClass.Normal) == 326 &&
-                GunArmyLevelDesign.BaseCoinReward(1, GunArmyEnemyBalanceClass.Mechanism) == 0;
+            var rewardsValid = GunArmyLevelDesign.BaseCoinReward(1, GunArmyEnemyBalanceClass.Normal) == 5L &&
+                GunArmyLevelDesign.BaseCoinReward(1, GunArmyEnemyBalanceClass.Mechanism) == 0 &&
+                GunArmyProgression.StandardWaveBaseCoins(1) == 51L &&
+                GunArmyProgression.StandardWaveBaseCoins(200) == 317655725426L;
             var economySample = new GunArmySaveData { CoinMultiplier = 1.5f };
             var fullRebirthReward = GunArmyProgression.ApplyCoinMultipliers(
                 GunArmyProgression.RebirthBaseCoins(21), economySample);
@@ -818,8 +792,8 @@ namespace GunArmy.Editor
             Add(results, "200关标准秒伤与血量曲线", curveValid && healthValid,
                 $"D1={dpsOne:0}，D120={dps120:0}，D200={dps200:0}，120关普通血量={GunArmyLevelDesign.EnemyHealth(120, GunArmyEnemyBalanceClass.Normal):0}");
             Add(results, "关卡批次与每20关Boss", plansValid,
-                $"20关={level20.TotalPlannedCount}只/Boss1，40关={level40.TotalPlannedCount}只/Boss2，" +
-                $"199关={level199.TotalPlannedCount}只/无Boss，200关={level200.TotalPlannedCount}只/Boss2");
+                $"20关={level20.TotalPlannedCount}只/Boss2，40关={level40.TotalPlannedCount}只/Boss2，" +
+                $"199关={level199.TotalPlannedCount}只/双Boss，200关={level200.TotalPlannedCount}只/Boss2");
             Add(results, "随机怪物素材池", spiritArtValid, "10种怪物不再按关卡主题限制");
             Add(results, "怪物金币与活动上限", rewardsValid &&
                 GunArmyLevelDesign.MaximumActiveEnemies == 40,
@@ -850,13 +824,15 @@ namespace GunArmy.Editor
                 wolf.TakeDamage(10f, Vector2.zero);
                 slime.TakeDamage(10f, Vector2.zero);
                 boss.TakeDamage(10f, Vector2.zero);
-                var statsOnly = Mathf.Approximately(wolf.MoveSpeed, GunArmyEnemy.GlobalMoveSpeedMultiplier) &&
-                    Mathf.Approximately(slime.MoveSpeed, GunArmyEnemy.GlobalMoveSpeedMultiplier) &&
-                    Mathf.Approximately(boss.MoveSpeed, GunArmyEnemy.GlobalMoveSpeedMultiplier) &&
-                    Mathf.Approximately(wolf.Health, wolfHealthBefore - 10f) &&
-                    Mathf.Approximately(slime.Health, slimeHealthBefore - 10f) &&
+                float scale = 1f + .30f * (Mathf.Clamp(game.CurrentWave, 1, 200) - 1) / 199f;
+                float bossRatio = GunArmyLevelDesign.BossSpeedRatio(game.CurrentWave);
+                var statsOnly = Mathf.Approximately(wolf.MoveSpeed, 3.25f * .6f * scale) &&
+                    Mathf.Approximately(slime.MoveSpeed, 2.05f * .6f) &&
+                    Mathf.Approximately(boss.MoveSpeed, 2.05f * bossRatio * .6f * scale) &&
+                    wolf.Health == wolfHealthBefore - 10d &&
+                    slime.Health == slimeHealthBefore - 10d &&
                     boss.IsBoss && boss.BalanceClass == GunArmyEnemyBalanceClass.Boss1 &&
-                    Mathf.Approximately(boss.Health, bossHealthBefore - 10f);
+                    boss.Health == bossHealthBefore - 10d;
                 Add(results, "怪物仅保留血量与移速", statsOnly,
                     $"狼血量={wolf.Health:0}/{wolf.MaxHealth:0}、移速={wolf.MoveSpeed:0.00}；" +
                     $"史莱姆血量={slime.Health:0}/{slime.MaxHealth:0}、移速={slime.MoveSpeed:0.00}；" +

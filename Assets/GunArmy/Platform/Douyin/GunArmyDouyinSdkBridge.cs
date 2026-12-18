@@ -1,3 +1,4 @@
+#if (GUNARMY_DOUYIN || MINIGAME_SUBPLATFORM_DOUYIN) && !UNITY_EDITOR
 using System;
 using TTSDK;
 using TTSDK.UNBridgeLib.LitJson;
@@ -267,3 +268,5 @@ namespace GunArmy.Douyin
         public void OnApplicationPause(bool paused) { }
     }
 }
+
+#endif

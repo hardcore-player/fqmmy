@@ -67,7 +67,7 @@ namespace GunArmy
         };
         private const float DefenseSegmentRowViewportOffset = -.245f;
         public bool IsPaused => mainMenu || placingTurret ||
-            manualPause || interfacePause;
+            manualPause || interfacePause || (gameUI != null && gameUI.IsRebirthPreviewOpen);
         public bool IsBattleInputBlocked => chestOpen || (gameUI != null && gameUI.HasBlockingInterface);
         public bool IsMainMenu => mainMenu;
         public bool IsChestOpen => chestOpen;
@@ -229,13 +229,11 @@ namespace GunArmy
         public GunArmyFeedback Feedback { get; private set; }
         public GunArmyNetworkClient NetworkClient { get; private set; }
         public int CurrentWave => currentWave;
-        public const int RebirthUnlockAfterWave = 20;
-        public bool CanRebirth => SaveData != null && SaveData.RebirthUnlocked &&
-            currentWave >= 21;
+        public bool CanRebirth => SaveData != null && SaveData.RebirthUnlocked;
         public long RebirthCoinReward => SaveData == null ? 0L :
-            GunArmyProgression.RebirthReward(currentWave, SaveData);
+            GunArmyProgression.RebirthReward(SaveData.CurrentWave, SaveData);
         public float RebirthMultiplierAfter => SaveData == null ? 1f :
-            SaveData.CoinMultiplier + currentWave * 0.1f;
+            GunArmyProgression.NextRebirthMultiplier(SaveData);
         public long PendingOfflineReward { get; private set; }
         public int PendingOfflineMinutes { get; private set; }
         public bool OfflineRewardAdPending => offlineRewardAdPending;
@@ -269,7 +267,7 @@ namespace GunArmy
         private int currentWave = 1;
         private int kills;
         private bool chestOpen;
-        private bool chestMakeupAdPending;
+        [NonSerialized] private readonly GunArmyChestPurchase purchase = new GunArmyChestPurchase();
         private bool offlineRewardAdPending;
         private bool mainMenu = true;
         private bool manualPause;
@@ -279,11 +277,20 @@ namespace GunArmy
         private WeaponData pendingTurretWeapon;
         private WeaponQuality pendingTurretQuality;
         private GunArmyLevelPlan currentLevelPlan;
-        private readonly Queue<ScheduledEnemy> pendingEnemySpawns = new Queue<ScheduledEnemy>();
-        private readonly List<List<ScheduledEnemy>> levelBatches = new List<List<ScheduledEnemy>>();
+        // Unity script reload cannot restore queues or nested lists directly.
+        [System.Serializable]
+        private sealed class SpawnBatch
+        {
+            public List<ScheduledEnemy> Units = new List<ScheduledEnemy>();
+        }
+
+        [SerializeField, HideInInspector] private List<ScheduledEnemy> pendingEnemySpawns = new List<ScheduledEnemy>();
+        [SerializeField, HideInInspector] private List<SpawnBatch> levelBatches = new List<SpawnBatch>();
         private int nextBatchIndex;
         private int nextEnemyArtVariant;
-        private int nextNormalSpawnPoint;
+        private int frontOrdinal;
+        private int economyNormal, economyHeavy;
+        public bool BossEntered { get; private set; }
         private long levelBaseCoinsEarned;
         private long levelAdjustedCoinsCredited;
         private Camera gameCamera;
@@ -295,13 +302,14 @@ namespace GunArmy
         private bool chestOfferRequiresReveal;
         private GunArmyUI gameUI;
 
-        private readonly struct ScheduledEnemy
+        [System.Serializable]
+        private struct ScheduledEnemy
         {
-            public readonly EnemyType Type;
-            public readonly GunArmyEnemyBalanceClass BalanceClass;
-            public readonly int SpawnPointIndex;
-            public readonly int VariantSeed;
-            public readonly GunArmyEnemyTheme Theme;
+            public EnemyType Type;
+            public GunArmyEnemyBalanceClass BalanceClass;
+            public int SpawnPointIndex;
+            public int VariantSeed;
+            public GunArmyEnemyTheme Theme;
 
             public ScheduledEnemy(EnemyType type, GunArmyEnemyBalanceClass balanceClass, int spawnPointIndex,
                 int variantSeed, GunArmyEnemyTheme theme)
@@ -349,6 +357,12 @@ namespace GunArmy
             // A Play Mode script reload clears statics and calls OnEnable again without rerunning Awake.
             if (SaveData == null) return;
             Instance = this;
+            // WeaponData is readonly and must be rebuilt after a Play Mode domain reload.
+            if (chestOpen && SaveData.HasPendingChestOffer)
+            {
+                chestOffer = WeaponCatalog.Get(SaveData.PendingChestOfferType);
+                chestOfferQuality = SaveData.PendingChestOfferQuality;
+            }
             if (GunArmyPlatformService.Current == null)
                 GunArmyPlatformService.Initialize();
         }
@@ -1366,10 +1380,10 @@ namespace GunArmy
             batchTimer -= Time.deltaTime;
             while (nextBatchIndex < levelBatches.Count && batchTimer <= 0f)
             {
-                var batch = levelBatches[nextBatchIndex];
+                var batch = levelBatches[nextBatchIndex].Units;
                 for (var index = 0; index < batch.Count; index++)
                 {
-                    pendingEnemySpawns.Enqueue(batch[index]);
+                    pendingEnemySpawns.Add(batch[index]);
                 }
                 nextBatchIndex++;
                 batchTimer += currentLevelPlan.BatchInterval;
@@ -1384,31 +1398,69 @@ namespace GunArmy
 
             var camera = Camera.main;
             if (camera == null || !camera.orthographic || camera.pixelHeight <= 0) return;
-            var request = pendingEnemySpawns.Dequeue();
-            SpawnScheduledEnemy(request, camera);
-            spawnTimer = currentLevelPlan.UnitInterval;
+            // The final rank enters with the boss, even when earlier ranks die instantly.
+            int files = currentLevelPlan.BossCount == 1 ? 2 : 3;
+            int bosses = currentLevelPlan.IsBossLevel && !BossEntered &&
+                nextBatchIndex == levelBatches.Count ? currentLevelPlan.BossCount : 0;
+            int ordinary = pendingEnemySpawns.Count - bosses;
+            bool bossRow = bosses > 0 && ordinary <= files;
+            int count = Mathf.Min(files, ordinary);
+            int total = count + (bossRow ? bosses : 0);
+            if (RemainingEnemyCount + total > GunArmyLevelDesign.MaximumActiveEnemies) return;
+            for (int column = 0; column < count; column++)
+                SpawnScheduledEnemy(pendingEnemySpawns[column], camera, column, count);
+            if (bossRow)
+            {
+                BossEntered = true;
+                Feedback?.SetBossMusic(true);
+                for (int i = 0; i < bosses; i++)
+                    SpawnScheduledEnemy(pendingEnemySpawns[count + i], camera, i, bosses);
+            }
+            pendingEnemySpawns.RemoveRange(0,total);
+
+            // Preserve the opening cadence for ordinary ranks.
+            bool opening = !bossRow && frontOrdinal == count;
+            spawnTimer = opening ? 1f : bossRow ? 1.25f :
+                Mathf.Clamp(count * currentLevelPlan.UnitInterval, 1.05f, 1.65f);
         }
 
-        private void SpawnScheduledEnemy(ScheduledEnemy request, Camera camera)
+        private void SpawnScheduledEnemy(ScheduledEnemy request, Camera camera, int column, int rowSize)
         {
             var health = GunArmyLevelDesign.EnemyHealth(CurrentWave, request.BalanceClass);
-            var coins = GunArmyLevelDesign.BaseCoinReward(CurrentWave, request.BalanceClass);
-            var halfWidth = GetEnemyActionHalfWidth(1.5f);
-            var position = new Vector2(BasePositionValue.x + Random.Range(-halfWidth, halfWidth),
+            var ordinal = request.Type == EnemyType.Boss ? request.SpawnPointIndex :
+                request.BalanceClass == GunArmyEnemyBalanceClass.Weight ? economyHeavy++ : economyNormal++;
+            var coins = GunArmyEconomy.Drop(currentLevelPlan, request.BalanceClass, ordinal);
+            bool boss = request.Type == EnemyType.Boss;
+            int id = boss ? request.SpawnPointIndex : frontOrdinal++;
+            int kind = boss ? currentLevelPlan.BossKindAt(id) : GunArmyLevelDesign.FrontKind(CurrentWave, id);
+            float halfWidth = GetEnemyActionHalfWidth(1.15f);
+            bool pair = currentLevelPlan.BossCount == 2;
+            int rank = id / (pair ? 3 : 2);
+            float laneWidth = Mathf.Min(1f, halfWidth / 2.36f);
+            float offset;
+            if (boss) offset = !pair ? 0f : (id == 0 ? -2.36f : 2.36f);
+            else if (pair) offset = (column - (rowSize - 1) * .5f) * 1.02f + (rank % 2 == 0 ? -.07f : .07f);
+            else offset = ((rowSize == 1 ? rank % 2 : column) == 0 ? -1f : 1f) * (rank % 2 == 0 ? 1.30f : 1.49f);
+            offset *= laneWidth;
+            var position = new Vector2(BasePositionValue.x + offset,
                 camera.transform.position.y + camera.orthographicSize);
             var enemy = GunArmyEnemy.Spawn(position, request.Type, 1f,
-                health, request.BalanceClass, coins, request.Theme, request.VariantSeed);
-            enemy.AlignAboveViewport(camera);
+                health, request.BalanceClass, coins, request.Theme, request.VariantSeed, kind);
+            int stagger = pair ? (column * 2 + rank / 2) % 3 : (column + rank / 2) % 2;
+            float lag = boss ? 0f : stagger * (pair ? .30f : .52f);
+            enemy.AlignAboveViewport(camera, lag);
         }
 
         private void BuildLevelBatches()
         {
             levelBatches.Clear();
             pendingEnemySpawns.Clear();
-            nextNormalSpawnPoint = 0;
+            frontOrdinal = 0;
+            economyNormal = economyHeavy = 0;
+            BossEntered = false;
             for (var batchIndex = 0; batchIndex < currentLevelPlan.BatchCount; batchIndex++)
             {
-                levelBatches.Add(new List<ScheduledEnemy>());
+                levelBatches.Add(new SpawnBatch());
             }
 
             var requests = new List<ScheduledEnemy>(currentLevelPlan.FrontUnitCount);
@@ -1432,22 +1484,36 @@ namespace GunArmy
             }
             for (var index = 0; index < requests.Count; index++)
             {
-                var request = requests[index];
-                if (request.BalanceClass == GunArmyEnemyBalanceClass.Normal)
+                levelBatches[index % levelBatches.Count].Units.Add(requests[index]);
+            }
+            if (currentLevelPlan.AssaultCount > 0)
+            {
+                var roles = new GunArmyEnemyBalanceClass[requests.Count];
+                int ordinal = 0;
+                foreach (var batch in levelBatches)
+                    foreach (var unit in batch.Units)
+                        roles[ordinal++] = unit.BalanceClass;
+                GunArmyLevelDesign.AssignAssaults(currentLevelPlan, roles);
+                ordinal = 0;
+                foreach (var batch in levelBatches)
                 {
-                    request = new ScheduledEnemy(request.Type, request.BalanceClass, nextNormalSpawnPoint,
-                        request.VariantSeed, request.Theme);
-                    nextNormalSpawnPoint = (nextNormalSpawnPoint + 1) % 3;
+                    for (int i = 0; i < batch.Units.Count; i++)
+                    {
+                        var unit = batch.Units[i];
+                        unit.BalanceClass = roles[ordinal++];
+                        batch.Units[i] = unit;
+                    }
                 }
-                levelBatches[index % levelBatches.Count].Add(request);
             }
             if (currentLevelPlan.IsBossLevel && levelBatches.Count > 0)
             {
                 var bossBalanceClass = currentLevelPlan.UsesBoss2Health
                     ? GunArmyEnemyBalanceClass.Boss2
                     : GunArmyEnemyBalanceClass.Boss1;
-                levelBatches[levelBatches.Count - 1].Add(new ScheduledEnemy(
-                    EnemyType.Boss, bossBalanceClass, 1, nextEnemyArtVariant++, waveTheme));
+                var finale = levelBatches[levelBatches.Count - 1].Units;
+                for (int i = 0; i < currentLevelPlan.BossCount; i++)
+                    finale.Add(new ScheduledEnemy(
+                        EnemyType.Boss, bossBalanceClass, i, nextEnemyArtVariant++, waveTheme));
             }
         }
 
@@ -1456,7 +1522,7 @@ namespace GunArmy
             var count = 0;
             for (var batchIndex = nextBatchIndex; batchIndex < levelBatches.Count; batchIndex++)
             {
-                count += levelBatches[batchIndex].Count;
+                count += levelBatches[batchIndex].Units.Count;
             }
             return count;
         }
@@ -1495,10 +1561,8 @@ namespace GunArmy
             levelBaseCoinsEarned = 0L;
             levelAdjustedCoinsCredited = 0L;
             BuildLevelBatches();
-            Feedback?.SetBossMusic(currentLevelPlan.IsBossLevel);
-            Feedback?.Play(currentLevelPlan.IsBossLevel
-                ? GunArmySound.BossIncoming
-                : GunArmySound.WaveStart, currentLevelPlan.IsBossLevel ? 0.9f : 0.72f);
+            Feedback?.SetBossMusic(false);
+            Feedback?.Play(GunArmySound.WaveStart, .72f);
         }
 
         private void TryCompleteCurrentLevel()
@@ -1521,10 +1585,6 @@ namespace GunArmy
             else
             {
                 currentWave++;
-            }
-            if (currentWave > RebirthUnlockAfterWave)
-            {
-                SaveData.RebirthUnlocked = true;
             }
             var reachedNewHighest = currentWave > SaveData.HighestWave;
             SaveData.CurrentWave = currentWave;
@@ -1568,25 +1628,30 @@ namespace GunArmy
 
         public void OnEnemyDefeated(GunArmyEnemy enemy)
         {
-            kills++;
-            var position = (Vector2)enemy.transform.position;
-            if (enemy.CoinReward > 0)
+            if (!CreditDefeat(enemy)) return;
+            if (enemy.IsBoss && BossEntered && nextBatchIndex == levelBatches.Count &&
+                pendingEnemySpawns.Count == 0 && !GunArmyEnemy.Active.Exists(e => e && e.IsBoss))
             {
-                levelBaseCoinsEarned = levelBaseCoinsEarned > long.MaxValue - enemy.CoinReward
-                    ? long.MaxValue
-                    : levelBaseCoinsEarned + enemy.CoinReward;
-                var adjustedTotal = GunArmyProgression.ApplyCoinMultipliers(levelBaseCoinsEarned, SaveData);
-                var adjustedDrop = adjustedTotal >= levelAdjustedCoinsCredited
-                    ? adjustedTotal - levelAdjustedCoinsCredited
-                    : 0L;
-                levelAdjustedCoinsCredited = adjustedTotal;
-                if (adjustedDrop > 0L)
+                // Resolve surviving escorts once, without recursively advancing the wave.
+                for (int i = GunArmyEnemy.Active.Count - 1; i >= 0; i--)
                 {
-                    AddCoins(adjustedDrop);
-                    GunArmyCoin.Spawn(position, 0L);
+                    var escort = GunArmyEnemy.Active[i];
+                    if (!escort || !escort.isActiveAndEnabled) continue;
+                    CreditDefeat(escort);
+                    GunArmyPool.Despawn(escort.gameObject);
                 }
             }
             TryCompleteCurrentLevel();
+        }
+
+        private bool CreditDefeat(GunArmyEnemy enemy)
+        {
+            if (!enemy || !GunArmyEconomy.TryCreditDefeat(SaveData, enemy.CoinReward,
+                ref enemy.DefeatCredited, ref levelBaseCoinsEarned, ref levelAdjustedCoinsCredited,
+                out var delta)) return false;
+            kills++;
+            if (delta > 0) GunArmyCoin.Spawn(enemy.transform.position);
+            return true;
         }
 
         public void AddCoins(long value)
@@ -1596,17 +1661,9 @@ namespace GunArmy
 
         public bool PerformRebirth()
         {
-            if (!CanRebirth)
-            {
-                return false;
-            }
-
-            var reward = RebirthCoinReward;
-            GunArmySave.AddCoins(SaveData, reward);
-            SaveData.CoinMultiplier = RebirthMultiplierAfter;
-            SaveData.RebirthCount++;
-            SaveData.CurrentWave = 1;
-            currentWave = 1;
+            if (!GunArmyProgression.TryRebirth(SaveData)) return false;
+            purchase.Cancel();
+            currentWave = SaveData.CurrentWave;
             GunArmySave.Save(SaveData);
             SyncNetworkProfile();
             Feedback.Play(GunArmySound.Rebirth, 1f);
@@ -1754,30 +1811,17 @@ namespace GunArmy
 
         public void OpenChest()
         {
-            // 差价广告只在当前开箱交易期间锁定，不能沿用到下一次开箱。
-            chestMakeupAdPending = false;
+            if (SaveData == null || chestOpen || purchase.Pending) return;
             chestOpen = true;
-            chestOfferRequiresReveal = !SaveData.HasPendingChestOffer;
-            if (SaveData.HasPendingChestOffer)
-            {
-                chestOffer = WeaponCatalog.Get(SaveData.PendingChestOfferType);
-                chestOfferQuality = SaveData.PendingChestOfferQuality;
-            }
-            else
-            {
-                RollChestOffer();
-                SaveData.HasPendingChestOffer = true;
-                SaveData.PendingChestOfferType = chestOffer.Type;
-                SaveData.PendingChestOfferQuality = chestOfferQuality;
-                GunArmySave.Save(SaveData);
-            }
+            chestOfferRequiresReveal = GunArmyEconomy.OpenOffer(SaveData, false, out chestOffer, out chestOfferQuality);
+            if (chestOfferRequiresReveal) GunArmySave.Save(SaveData);
             Feedback.Play(GunArmySound.Chest);
             gameUI.RefreshState();
         }
 
         public bool TryOpenBaseChest()
         {
-            if (chestOpen || placingTurret || SaveData == null)
+            if (chestOpen || placingTurret || purchase.Pending || SaveData == null)
             {
                 return false;
             }
@@ -1788,13 +1832,14 @@ namespace GunArmy
 
         public WeaponData ChestOffer => chestOffer;
         public WeaponQuality ChestOfferQuality => chestOfferQuality;
-        public long ChestOfferPrice => GunArmyProgression.GetOfferPrice(chestOffer, chestOfferQuality);
+        public long ChestOfferPrice => SaveData != null && SaveData.HasPendingChestOffer &&
+            SaveData.PendingChestOfferPrice > 0 ? SaveData.PendingChestOfferPrice :
+            GunArmyEconomy.Price(SaveData, chestOffer, chestOfferQuality);
         public bool ChestOfferRequiresReveal => chestOfferRequiresReveal;
-        public bool IsChestMakeupAdPending => chestMakeupAdPending;
+        public bool IsChestMakeupAdPending => purchase.Pending;
         public bool SupportsChestMakeupAd => GunArmyPlatformService.Current != null &&
             GunArmyPlatformService.Current.SupportsRewardedVideo;
-        public long ChestMakeupDifferenceLimit => SaveData == null ? 0L :
-            GunArmyProgression.ChestMakeupDifferenceLimit(Mathf.Max(1, SaveData.HighestWave), SaveData);
+        public long ChestMakeupDifferenceLimit => SaveData == null ? 0L : long.MaxValue;
         public long ChestOfferShortfall => Math.Max(0L, ChestOfferPrice - Coins);
         public long ChestMakeupAmount => GunArmyProgression.ChestMakeupAmount(
             Coins, ChestOfferPrice, ChestMakeupDifferenceLimit);
@@ -1812,72 +1857,9 @@ namespace GunArmy
             chestOfferRequiresReveal = false;
         }
 
-        private void RollChestOffer()
-        {
-            var forceFirstOffer = !SaveData.FirstChestOfferGenerated;
-            if (forceFirstOffer)
-            {
-                chestOffer = WeaponCatalog.Get(WeaponType.MachinePistol);
-            }
-            else
-            {
-                var totalRarityWeight = 0f;
-                for (var index = 0; index <= (int)WeaponRarity.Ultimate; index++)
-                {
-                    var rarity = (WeaponRarity)index;
-                    if (GunArmyProgression.CountWeaponsOfRarity(rarity) > 0)
-                        totalRarityWeight += GunArmyProgression.GetRarityOfferWeight(rarity, SaveData.Luck);
-                }
-                var rarityRoll = Random.value * totalRarityWeight;
-                var selectedRarity = WeaponRarity.Common;
-                for (var index = 0; index <= (int)WeaponRarity.Ultimate; index++)
-                {
-                    var rarity = (WeaponRarity)index;
-                    if (GunArmyProgression.CountWeaponsOfRarity(rarity) == 0) continue;
-                    selectedRarity = rarity;
-                    rarityRoll -= GunArmyProgression.GetRarityOfferWeight(rarity, SaveData.Luck);
-                    if (rarityRoll <= 0f)
-                    {
-                        break;
-                    }
-                }
-                var weaponRoll = Random.Range(0, GunArmyProgression.CountWeaponsOfRarity(selectedRarity));
-                chestOffer = WeaponCatalog.Pistol;
-                foreach (var weapon in WeaponCatalog.All)
-                {
-                    if (weapon.Rarity != selectedRarity) continue;
-                    if (weaponRoll-- != 0) continue;
-                    chestOffer = weapon;
-                    break;
-                }
-            }
-            SaveData.FirstChestOfferGenerated = true;
-
-            var qualityWeights = new float[(int)WeaponQuality.Ultimate + 1];
-            var qualityTotal = 0f;
-            for (var index = 0; index < qualityWeights.Length; index++)
-            {
-                qualityWeights[index] = GunArmyProgression.GetQualityOfferWeight(
-                    (WeaponQuality)index, CurrentWave);
-                qualityTotal += qualityWeights[index];
-            }
-            var qualityRoll = Random.value * qualityTotal;
-            var qualityIndex = 0;
-            for (var index = 0; index < qualityWeights.Length; index++)
-            {
-                qualityRoll -= qualityWeights[index];
-                if (qualityRoll <= 0f)
-                {
-                    qualityIndex = index;
-                    break;
-                }
-            }
-            chestOfferQuality = (WeaponQuality)qualityIndex;
-        }
-
         public void EndGame()
         {
-            currentWave = Mathf.Max(1, currentWave - 1);
+            bool firstFailure = GunArmyProgression.RecordFailure(SaveData);
             SaveData.CurrentWave = currentWave;
             ClearActiveEnemies();
             respawnTimer = 0f;
@@ -1885,6 +1867,7 @@ namespace GunArmy
             GunArmySave.Save(SaveData);
             SyncNetworkProfile();
             gameUI.RefreshState();
+            if (firstFailure) gameUI.ShowRebirthUnlocked();
         }
 
         private static void ClearActiveEnemies()
@@ -1899,114 +1882,63 @@ namespace GunArmy
             }
         }
 
+        private bool MatchesOpenOffer() => chestOpen && !chestOfferRequiresReveal &&
+            SaveData != null && SaveData.HasPendingChestOffer &&
+            SaveData.PendingChestOfferType == chestOffer.Type && SaveData.PendingChestOfferQuality == chestOfferQuality;
+
         public void BuyChestOffer()
         {
-            var price = ChestOfferPrice;
-            if (Coins < price)
-            {
-                return;
-            }
+            if (!MatchesOpenOffer()) return;
+            bool duplicate = AlreadyOwnedChestItem();
+            if (purchase.Buy(SaveData, out bool leveled)) FinishChestPurchase(leveled, duplicate);
+        }
 
-            if (!GunArmySave.TrySpendCoins(SaveData, price)) return;
+        private bool AlreadyOwnedChestItem() =>
+            SaveData.WeaponCollection.Exists(p => p.Type == chestOffer.Type && p.Unlocked);
 
-            // 成功购买后结束本次广告交易；下一次开箱可以再次使用差价广告。
-            chestMakeupAdPending = false;
-
-            var progress = GunArmyProgression.FindOrCreate(SaveData.WeaponCollection, chestOffer.Type);
-            var previousLevel = Mathf.Max(1, progress.Level);
-            GunArmyProgression.ApplyDuplicate(progress, chestOfferQuality);
-
-            GunArmyTurretPlacementData placement = null;
-            for (var index = 0; index < SaveData.Turrets.Count; index++)
-            {
-                if (SaveData.Turrets[index] != null && SaveData.Turrets[index].Type == chestOffer.Type)
-                {
-                    placement = SaveData.Turrets[index];
-                    break;
-                }
-            }
-
-            if (placement != null)
-                placement.Quality = progress.Quality;
-
-            chestOpen = false;
-            chestOfferRequiresReveal = false;
-            SaveData.HasPendingChestOffer = false;
-            SaveData.PendingChestOfferType = WeaponType.Pistol;
-            SaveData.PendingChestOfferQuality = WeaponQuality.Normal;
+        private void FinishChestPurchase(bool leveled, bool duplicate)
+        {
+            var purchased = chestOffer;
+            var purchasedQuality = chestOfferQuality;
+            // The purchase consumed the old quote. Persist its reward and the next quote together.
+            chestOfferRequiresReveal = GunArmyEconomy.OpenOffer(SaveData, false, out chestOffer, out chestOfferQuality);
             placingTurret = false;
+            GunArmySave.Save(SaveData);
             ClearPlacementPreview();
             RebuildDeployedTurrets();
-            GunArmySave.Save(SaveData);
             SyncNetworkProfile();
-            Feedback.PlayArtifactObtained(progress.Level > previousLevel);
-
+            Feedback.PlayArtifactObtained(leveled);
             RefreshPauseState();
+            gameUI.PlayNextChestRoll();
             gameUI.RefreshState();
+            gameUI.ShowArtifactReceipt(purchased, purchasedQuality, duplicate);
         }
 
         public void WatchAdToMakeUpChestDifference()
         {
-            if (chestMakeupAdPending || !CanMakeUpChestDifference)
-            {
-                return;
-            }
-
-            var platform = GunArmyPlatformService.Current;
-            var price = ChestOfferPrice;
-            if (platform == null || !platform.SupportsRewardedVideo)
-            {
-                return;
-            }
-
-            var offerType = chestOffer.Type;
-            var offerQuality = chestOfferQuality;
-            chestMakeupAdPending = true;
-            gameUI?.RefreshState();
-            platform.ShowRewardedVideo(success =>
-            {
-                if (!chestMakeupAdPending) return;
-                chestMakeupAdPending = false;
-                if (!success || !chestOpen || SaveData == null || chestOffer.Type != offerType ||
-                    chestOfferQuality != offerQuality || ChestOfferPrice != price)
+            if (purchase.Pending || !CanMakeUpChestDifference || !MatchesOpenOffer()) return;
+            var data = SaveData;
+            bool duplicate = AlreadyOwnedChestItem();
+            purchase.Request(data,
+                () => this && isActiveAndEnabled && SaveData == data && MatchesOpenOffer(),
+                (bought,leveled) =>
                 {
-                    gameUI?.RefreshState();
-                    return;
-                }
-
-                var differenceLimit = GunArmyProgression.ChestMakeupDifferenceLimit(
-                    Mathf.Max(1, SaveData.HighestWave), SaveData);
-                if (!GunArmyProgression.CanMakeUpChestDifference(Coins, price, differenceLimit))
-                {
-                    gameUI?.RefreshState();
-                    return;
-                }
-
-                var shortfall = price - Coins;
-                if (shortfall <= 0L)
-                {
-                    gameUI?.RefreshState();
-                    return;
-                }
-
-                // The rewarded ad authorizes this purchase. Top up only the exact
-                // shortfall, then BuyChestOffer spends the full price and leaves
-                // the player's coin balance at zero.
-                GunArmySave.AddCoins(SaveData, shortfall);
-                BuyChestOffer();
-            });
+                    if (!this) return;
+                    if (bought) FinishChestPurchase(leveled, duplicate);
+                    else if (gameUI != null)
+                    {
+                        gameUI.RefreshState();
+                        gameUI.ShowMakeupCancelled();
+                    }
+                });
+            if (purchase.Pending) gameUI?.RefreshState();
         }
 
         public void SkipChestOffer()
         {
-            if (!chestOpen || SaveData == null) return;
-
-            chestMakeupAdPending = false;
-            RollChestOffer();
+            if (!chestOpen || chestOfferRequiresReveal || SaveData == null || purchase.Pending) return;
+            GunArmyEconomy.OpenOffer(SaveData, true, out chestOffer, out chestOfferQuality);
             chestOfferRequiresReveal = true;
-            SaveData.HasPendingChestOffer = true;
-            SaveData.PendingChestOfferType = chestOffer.Type;
-            SaveData.PendingChestOfferQuality = chestOfferQuality;
             GunArmySave.Save(SaveData);
             Feedback.Play(GunArmySound.Chest);
             gameUI.PlayNextChestRoll();
@@ -2053,7 +1985,8 @@ namespace GunArmy
             };
             var progress = GunArmyProgression.FindOrCreate(SaveData.WeaponCollection, pendingTurretWeapon.Type);
             var previousLevel = Mathf.Max(1, progress.Level);
-            GunArmyProgression.ApplyDuplicate(progress, pendingTurretQuality);
+            GunArmyProgression.Acquire(SaveData, progress, pendingTurretQuality);
+            placement.Quality = progress.Quality;
             SaveData.Turrets.Add(placement);
             ClearPlacementPreview();
             RebuildDeployedTurrets();
@@ -2187,12 +2120,10 @@ namespace GunArmy
         public void CloseChest()
         {
             chestOpen = false;
-            chestMakeupAdPending = false;
+            purchase.Cancel();
             chestOfferRequiresReveal = false;
             if (SaveData != null && SaveData.HasPendingChestOffer)
             {
-                SaveData.PendingChestOfferType = chestOffer.Type;
-                SaveData.PendingChestOfferQuality = chestOfferQuality;
                 GunArmySave.Save(SaveData);
             }
             RefreshPauseState();
@@ -2293,6 +2224,7 @@ namespace GunArmy
 
         private void OnDestroy()
         {
+            purchase.Cancel();
             if (NetworkClient != null)
             {
                 NetworkClient.RoomChanged -= OnNetworkRoomChanged;

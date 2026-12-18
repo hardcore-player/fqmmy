@@ -21,13 +21,13 @@ namespace GunArmy
         public int Level = 1;
         public int Experience;
         public WeaponQuality Quality;
+        public int AcquiredQualities;
     }
 
     public static class GunArmyProgression
     {
         public const int OfflineIntervalMinutes = 10;
         public const int MaximumOfflineHours = 24;
-        public const long ChestMakeupDifferenceMinimum = 50000L;
         public const long ShareRewardMinimum = 10000L;
         public const long SubscriptionRewardCoins = 100000L;
         public const long EntryRewardCoins = 100000L;
@@ -54,7 +54,7 @@ namespace GunArmy
 
         public static long OnlineRewardRebirthBasis(GunArmySaveData data)
         {
-            return data == null ? 0L : RebirthReward(Math.Max(21, data.HighestWave), data);
+            return data == null ? 0L : HistoricalRewardBasis(Math.Max(21, data.HighestWave), data);
         }
 
         // Rows are luck 0-4, 5-9, ... 35-39, 40+; columns follow WeaponRarity.
@@ -117,40 +117,80 @@ namespace GunArmy
 
         public static long StandardWaveBaseCoins(int wave)
         {
-            var plan = GunArmyLevelDesign.GetPlan(wave);
-            var normalCoins = GunArmyLevelDesign.BaseCoinReward(plan.Level, GunArmyEnemyBalanceClass.Normal);
-            var weightCoins = GunArmyLevelDesign.BaseCoinReward(plan.Level, GunArmyEnemyBalanceClass.Weight);
-            return ClampCoins((decimal)plan.NormalCount * normalCoins +
-                (decimal)plan.WeightCount * weightCoins);
+            return GunArmyEconomy.Income(wave);
+        }
+
+        // Clear totals are independent of retries, wallet balance and non-combat rewards.
+        static class ClearedIncome
+        {
+            internal static readonly long[] Totals = new long[GunArmyLevelDesign.MaximumLevel + 1];
+            static ClearedIncome()
+            {
+                for (int wave = 1; wave < Totals.Length; wave++)
+                    Totals[wave] = checked(Totals[wave - 1] + StandardWaveBaseCoins(wave));
+            }
         }
 
         public static long RebirthBaseCoins(int currentWave)
         {
-            var completedWaves = Mathf.Clamp(currentWave - 1, 0, GunArmyLevelDesign.MaximumLevel);
-            var total = 0m;
-            for (var wave = 1; wave <= completedWaves; wave++)
-            {
-                total += StandardWaveBaseCoins(wave);
-            }
-            return ClampCoins(total);
+            int cleared = Mathf.Clamp(currentWave, 1, GunArmyLevelDesign.MaximumLevel + 1) - 1;
+            return ClearedIncome.Totals[cleared];
         }
 
-        public static long ApplyCoinMultipliers(long baseCoins, GunArmySaveData data)
+        public static long ApplyCoinMultipliers(long baseCoins, GunArmySaveData data) =>
+            ScaleCoins(baseCoins, data, 1m);
+
+        static long ScaleCoins(long baseCoins, GunArmySaveData data, decimal fraction)
         {
             if (baseCoins <= 0L || data == null) return 0L;
-            var total = (decimal)baseCoins * (decimal)Mathf.Max(1f, data.CoinMultiplier);
-            return ClampCoins(decimal.Floor(total));
+            var multiplier = Mathf.Max(1f, data.CoinMultiplier);
+            if (float.IsNaN(multiplier)) multiplier = 1f;
+            if (multiplier >= (float)decimal.MaxValue) return long.MaxValue;
+            decimal factor = (decimal)multiplier * fraction;
+            if (factor > long.MaxValue / (decimal)baseCoins) return long.MaxValue;
+            return ClampCoins(decimal.Floor(baseCoins * factor));
         }
+
+        // Online and sharing calculations use historical progress, never this run's completion flag.
+        static long HistoricalRewardBasis(int highestWave, GunArmySaveData data) =>
+            ApplyCoinMultipliers(RebirthBaseCoins(highestWave), data) / 2L;
 
         public static long RebirthReward(int currentWave, GunArmySaveData data)
         {
-            var fullReward = ApplyCoinMultipliers(RebirthBaseCoins(currentWave), data);
-            return fullReward / 2L;
+            bool clearedFinal = currentWave == GunArmyLevelDesign.MaximumLevel &&
+                data != null && data.CampaignCompleted;
+            return ScaleCoins(RebirthBaseCoins(clearedFinal ? currentWave + 1 : currentWave), data, .5m);
+        }
+
+        public static float NextRebirthMultiplier(GunArmySaveData data) =>
+            data.CoinMultiplier + GunArmyEconomy.Gain(data.CurrentWave);
+
+        public static bool RecordFailure(GunArmySaveData data)
+        {
+            bool first = !data.RebirthUnlocked;
+            data.RebirthUnlocked = true;
+            return first;
+        }
+
+        public static bool TryRebirth(GunArmySaveData data)
+        {
+            if (data == null || !data.RebirthUnlocked) return false;
+            long reward = RebirthReward(data.CurrentWave, data);
+            float next = NextRebirthMultiplier(data);
+            data.RebirthUnlocked = false;
+            GunArmySave.AddCoins(data, reward);
+            data.CoinMultiplier = next;
+            if (data.RebirthCount < int.MaxValue) data.RebirthCount++;
+            GunArmyEconomy.EndStarterDiscount(data);
+            data.CampaignCompleted = false;
+            data.EnhancedDraws = 0;
+            data.CurrentWave = 1;
+            return true;
         }
 
         public static long ShareReward(int highestWave, GunArmySaveData data)
         {
-            var rebirthReward = RebirthReward(highestWave, data);
+            var rebirthReward = HistoricalRewardBasis(highestWave, data);
             // Round the half-up share amount toward positive infinity without overflowing.
             var halfReward = rebirthReward / 2L + rebirthReward % 2L;
             return Math.Max(ShareRewardMinimum, halfReward);
@@ -159,7 +199,6 @@ namespace GunArmy
         public static bool CanMakeUpChestDifference(long coins, long offerPrice, long differenceLimit)
         {
             if (coins < 0L || offerPrice <= coins || differenceLimit <= 0L) return false;
-            // The wave-based value is the maximum eligible shortfall, with a 50K floor.
             var shortfall = offerPrice - coins;
             return shortfall > 0L && shortfall <= differenceLimit;
         }
@@ -168,7 +207,7 @@ namespace GunArmy
         {
             if (!CanMakeUpChestDifference(coins, offerPrice, differenceLimit)) return 0L;
             var shortfall = offerPrice - coins;
-            return Math.Max(shortfall, ChestMakeupDifferenceMinimum);
+            return shortfall;
         }
 
         public static long OfflineReward(int wave, int completeIntervals, GunArmySaveData data)
@@ -181,12 +220,7 @@ namespace GunArmy
 
         public static long ChestMakeupDifferenceLimit(int highestWave, GunArmySaveData data)
         {
-            // This is the maximum eligible shortfall based on the player's highest wave.
-            var rebirthReward = RebirthReward(highestWave, data);
-            var doubledReward = rebirthReward > long.MaxValue / 2L
-                ? long.MaxValue
-                : rebirthReward * 2L;
-            return Math.Max(ChestMakeupDifferenceMinimum, doubledReward);
+            return long.MaxValue;
         }
 
         private static long ClampCoins(decimal amount)
@@ -195,47 +229,9 @@ namespace GunArmy
             return amount >= long.MaxValue ? long.MaxValue : (long)amount;
         }
 
-        public static int QualityExperience(WeaponQuality quality)
-        {
-            switch (quality)
-            {
-                case WeaponQuality.Shiny: return 2;
-                case WeaponQuality.Electric: return 5;
-                case WeaponQuality.Cosmic: return 15;
-                case WeaponQuality.Mystic: return 50;
-                case WeaponQuality.Legendary: return 150;
-                case WeaponQuality.Ultimate: return 1000;
-                default: return 1;
-            }
-        }
-
-        public static float QualityMultiplier(WeaponQuality quality)
-        {
-            switch (quality)
-            {
-                case WeaponQuality.Shiny: return 2f;
-                case WeaponQuality.Electric: return 5f;
-                case WeaponQuality.Cosmic: return 15f;
-                case WeaponQuality.Mystic: return 50f;
-                case WeaponQuality.Legendary: return 150f;
-                case WeaponQuality.Ultimate: return 1000f;
-                default: return 1f;
-            }
-        }
-
-        public static long QualityPriceMultiplier(WeaponQuality quality)
-        {
-            switch (quality)
-            {
-                case WeaponQuality.Shiny: return 12L;
-                case WeaponQuality.Electric: return 180L;
-                case WeaponQuality.Cosmic: return 1800L;
-                case WeaponQuality.Mystic: return 20000L;
-                case WeaponQuality.Legendary: return 300000L;
-                case WeaponQuality.Ultimate: return 5000000L;
-                default: return 1L;
-            }
-        }
+        public static int QualityExperience(WeaponQuality quality) => GunArmyEconomy.PowerFactor(quality);
+        public static float QualityMultiplier(WeaponQuality quality) => GunArmyEconomy.PowerFactor(quality);
+        public static long QualityPriceMultiplier(WeaponQuality quality) => GunArmyEconomy.PriceFactor(quality);
 
         public static string RarityName(WeaponRarity rarity)
         {
@@ -286,7 +282,7 @@ namespace GunArmy
                 case WeaponQuality.Shiny: return new Color32(255, 210, 78, 255);
                 case WeaponQuality.Electric: return new Color32(57, 246, 255, 255);
                 case WeaponQuality.Cosmic: return new Color32(122, 92, 255, 255);
-                case WeaponQuality.Mystic: return new Color32(192, 78, 255, 255);
+                case WeaponQuality.Mystic: return new Color32(255, 40, 100, 255);
                 case WeaponQuality.Legendary: return new Color32(255, 138, 43, 255);
                 case WeaponQuality.Ultimate: return new Color32(57, 255, 138, 255);
                 default: return new Color32(154, 154, 154, 255);
@@ -305,10 +301,13 @@ namespace GunArmy
             }
         }
 
+        public static float DamageFactor(int level, WeaponQuality quality) =>
+            Mathf.Pow(2f, Mathf.Max(0, level - 1)) * QualityMultiplier(quality);
+
         public static float GetDps(WeaponData weapon, WeaponProgressData progress)
         {
             return progress == null || !progress.Unlocked ? 0f :
-                weapon.BaseDps * Mathf.Pow(2f, Mathf.Max(0, progress.Level - 1)) * QualityMultiplier(progress.Quality);
+                weapon.BaseDps * DamageFactor(progress.Level, progress.Quality);
         }
 
         public static long GetOfferPrice(WeaponData weapon, WeaponQuality quality)
@@ -356,58 +355,19 @@ namespace GunArmy
             return count;
         }
 
-        public static float GetQualityOfferWeight(WeaponQuality quality, int wave)
+        // Acquiring a lower duplicate grants its own experience without downgrading a deployed weapon.
+        public static void Acquire(GunArmySaveData data, WeaponProgressData progress, WeaponQuality quality)
         {
-            if (wave < 15)
-            {
-                switch (quality)
-                {
-                    case WeaponQuality.Shiny: return 15f;
-                    case WeaponQuality.Electric: return 4f;
-                    case WeaponQuality.Cosmic: return 0.8f;
-                    case WeaponQuality.Mystic: return 0.15f;
-                    case WeaponQuality.Legendary: return 0.04f;
-                    case WeaponQuality.Ultimate: return 0.01f;
-                    default: return 80f;
-                }
-            }
-            if (wave < 30)
-            {
-                switch (quality)
-                {
-                    case WeaponQuality.Shiny: return 22f;
-                    case WeaponQuality.Electric: return 7f;
-                    case WeaponQuality.Cosmic: return 2.3f;
-                    case WeaponQuality.Mystic: return 0.5f;
-                    case WeaponQuality.Legendary: return 0.15f;
-                    case WeaponQuality.Ultimate: return 0.05f;
-                    default: return 68f;
-                }
-            }
-            switch (quality)
-            {
-                case WeaponQuality.Shiny: return 25f;
-                case WeaponQuality.Electric: return 12f;
-                case WeaponQuality.Cosmic: return 7f;
-                case WeaponQuality.Mystic: return 3f;
-                case WeaponQuality.Legendary: return 2f;
-                case WeaponQuality.Ultimate: return 1f;
-                default: return 50f;
-            }
-        }
-
-        public static float GetQualityOfferChance(WeaponQuality quality, int wave)
-        {
-            var totalWeight = 0f;
-            for (var index = 0; index <= (int)WeaponQuality.Ultimate; index++)
-            {
-                totalWeight += GetQualityOfferWeight((WeaponQuality)index, wave);
-            }
-            return totalWeight <= 0f ? 0f : GetQualityOfferWeight(quality, wave) / totalWeight;
+            ApplyDuplicate(progress, quality);
+            foreach (var placement in data.Turrets)
+                if (placement != null && placement.Type == progress.Type)
+                    placement.Quality = progress.Quality;
         }
 
         public static void ApplyDuplicate(WeaponProgressData progress, WeaponQuality quality)
         {
+            if (progress.Unlocked) progress.AcquiredQualities |= 1 << (int)progress.Quality;
+            progress.AcquiredQualities |= 1 << (int)quality;
             if (!progress.Unlocked)
             {
                 progress.Unlocked = true;

@@ -132,7 +132,7 @@ namespace GunArmy
             const float rowTop = 90f;
             if (screenSize.x <= 0f || safeArea.width <= 0f) return rowTop;
             var reportedInset = Mathf.Max(0f, screenSize.y - safeArea.yMax) * 720f / safeArea.width;
-            return Mathf.Max(4f, rowTop - reportedInset);
+            return Mathf.Max(84f, rowTop - reportedInset);
         }
 
         private void LateUpdate() { Apply(Screen.safeArea, new Vector2(Screen.width, Screen.height)); }
@@ -189,6 +189,7 @@ namespace GunArmy
         private bool initialized;
         private Font font;
         private RectTransform deferredUiRoot;
+        public bool IsRebirthPreviewOpen => IsModalVisible(rebirthPanel);
         public bool HasBlockingInterface => IsModalVisible(mainPanel) ||
             IsModalVisible(characterPanel) ||
             IsModalVisible(collectionPanel) ||
@@ -287,6 +288,46 @@ namespace GunArmy
         private bool weaponDetailHudWasEnabled;
         private readonly Image[] weaponDetailStars = new Image[7];
         private Text coinText;
+#if UNITY_EDITOR
+        private const string LocalAdMenu = "Tools/GunArmy/本机模拟金币广告";
+        private static string LocalAdKey => "GunArmy.LocalCoinAd." + Application.dataPath;
+        internal static bool LocalAdEnabled => UnityEditor.EditorPrefs.GetBool(LocalAdKey,false);
+
+        [UnityEditor.MenuItem(LocalAdMenu)]
+        private static void ToggleLocalAd()
+        {
+            UnityEditor.EditorPrefs.SetBool(LocalAdKey,!LocalAdEnabled);
+            var ui = UnityEngine.Object.FindFirstObjectByType<GunArmyUI>();
+            if (ui && ui.localAdButton) ui.localAdButton.gameObject.SetActive(LocalAdEnabled);
+        }
+
+        [UnityEditor.MenuItem(LocalAdMenu,true)]
+        private static bool ValidateLocalAd()
+        {
+            UnityEditor.Menu.SetChecked(LocalAdMenu,LocalAdEnabled);
+            return true;
+        }
+
+        private Button localAdButton;
+        private void ClaimLocalAd()
+        {
+            var platform = GunArmyPlatformService.Current;
+            if (!LocalAdEnabled || !game || game.SaveData == null ||
+                platform == null || !platform.SupportsRewardedVideo || !localAdButton.interactable) return;
+            localAdButton.interactable = false;
+            var reward = GunArmyProgression.ApplyCoinMultipliers(
+                GunArmyProgression.StandardWaveBaseCoins(game.CurrentWave),game.SaveData);
+            platform.ShowRewardedVideo(success =>
+            {
+                if (!this || !localAdButton || localAdButton.interactable) return;
+                localAdButton.interactable = true;
+                if (!success || !LocalAdEnabled || !game || game.SaveData == null) return;
+                game.AddCoins(reward);
+                game.Feedback?.Play(GunArmySound.Coin);
+                RefreshState();
+            });
+        }
+#endif
         private Text multiplierText;
         private Text shareRewardText;
         private Text killText;
@@ -368,6 +409,7 @@ namespace GunArmy
         private Image bagGlow;
         private Text chestNameText;
         private Text chestDpsText;
+        private Text chestBenefitText, chestNoteText;
         private Text chestLevelText;
         private Text chestExperienceText;
         private Text chestQualityText;
@@ -383,6 +425,12 @@ namespace GunArmy
         private int chestRollIndex;
         private int chestRollSlowTick;
         private bool chestRollRevealed;
+        private RectTransform bossStrip;
+        private int bossLevel;
+        private readonly RectTransform[] bossSlots = new RectTransform[2];
+        private readonly Image[] bossFaces = new Image[2];
+        private readonly Image[] bossFills = new Image[2];
+        private readonly Text[] bossTitles = new Text[2];
         private GameObject waveBanner;
         private Text waveBannerText;
         private GunArmyUIReveal waveBannerReveal;
@@ -550,10 +598,13 @@ namespace GunArmy
             collectionBackdropClose.transition = Selectable.Transition.None;
             collectionBackdropClose.onClick.AddListener(CloseCollection);
             var panel = CreateDesignArea("Profile Design Area", collectionPanel.transform);
-            CreateBackpackPartImage("Backpack Header", panel, 0, 0f, 0f, 720f, 218f);
-            CreateBackpackPartImage("Equipped Area Panel", panel, 1, 24f, 184f, 672f, 402f);
-            CreateBackpackPartImage("Catalog Area Panel", panel, 2, 24f, 580f, 672f, 735f);
-            var capacity = CreateBackpackPartImage("Backpack Capacity Frame", panel, 4, 126f, 82f, 160f, 48f);
+            CreateBackpackPartImage("Backpack Header", panel, 0, 0f, 0f, 720f, 218f)
+                .GetComponent<Image>().raycastTarget = true;
+            CreateBackpackPartImage("Equipped Area Panel", panel, 1, 24f, 184f, 672f, 402f)
+                .GetComponent<Image>().raycastTarget = true;
+            CreateBackpackPartImage("Catalog Area Panel", panel, 2, 24f, 580f, 672f, 735f)
+                .GetComponent<Image>().raycastTarget = true;
+            var capacity = CreateBackpackPartImage("Backpack Capacity Frame", panel, 4, 528f, 82f, 160f, 48f);
             capacity.GetComponent<Image>().preserveAspect = true;
             // The delivered plaques include transparent margins. Allow room for their
             // visible inner border as well as the text, rather than sizing to the canvas.
@@ -688,6 +739,16 @@ namespace GunArmy
                     }
                 });
             }
+            var collected = CreateBackpackButton("Show All Collected", panel, 65f, 628f, 180f, 54f, -1);
+            collected.onClick.AddListener(() =>
+            {
+                CloseBackpackDetail();
+                backpackFilterMenu.SetActive(false);
+                backpackRarityFilter = -1;
+                backpackPage = 0;
+                ApplyBackpackRarityFilter();
+                game.Feedback.Play(GunArmySound.Click);
+            });
             var filterHit = CreateBackpackButton("Catalog Star Filter", panel, 466f, 628f, 182f, 54f, -1);
             filterHit.onClick.AddListener(() =>
             {
@@ -773,23 +834,6 @@ namespace GunArmy
             SetModalActive(backpackDetailPanel, false);
         }
 
-        private RectTransform CreateWeaponDetailFrame(string name, Transform parent,
-            Vector2 anchorMin, Vector2 anchorMax)
-        {
-            var bounds = CreateRect(name + " Bounds", parent, anchorMin, anchorMax,
-                Vector2.zero, Vector2.zero);
-            var rect = CreateImage(name, bounds, Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, Color.white);
-            var image = rect.GetComponent<Image>();
-            image.sprite = Resources.Load<Sprite>(BackpackArtPath + "框1");
-            image.preserveAspect = true;
-            image.raycastTarget = false;
-            image.color = image.sprite == null ? Color.clear : Color.white;
-            var fit = rect.gameObject.AddComponent<AspectRatioFitter>();
-            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-            fit.aspectRatio = 180f / 145f;
-            return rect;
-        }
 
         private void SetBackpackDetailPosition(float anchorTop, float anchorLeft)
         {
@@ -892,7 +936,7 @@ namespace GunArmy
             {
                 var progress = GunArmyProgression.FindOrCreate(game.SaveData.WeaponCollection,
                     WeaponCatalog.All[index].Type);
-                if (progress.Unlocked && !game.IsWeaponEquipped(progress.Type) && (backpackRarityFilter < 0 ||
+                if (progress.Unlocked && (backpackRarityFilter < 0 ||
                     (int)WeaponCatalog.All[index].Rarity == backpackRarityFilter)) matches.Add(index);
             }
             var weaponFrame = Resources.Load<Sprite>(BackpackArtPath + "武器框");
@@ -916,6 +960,8 @@ namespace GunArmy
                 image.enabled = image.sprite != null;
                 image.color = Color.white;
                 NormalizeWeaponImageVisual(image, weapon.Type, false);
+                GunArmyQualityFx.Bind(image, weapon.Type,
+                    GunArmyProgression.FindOrCreate(game.SaveData.WeaponCollection, weapon.Type).Quality);
             }
             backpackPageText.text = (backpackPage + 1) + " / " + pageCount;
             backpackPreviousPageButton.interactable = backpackPage > 0;
@@ -982,98 +1028,73 @@ namespace GunArmy
         private void BuildWeaponDetail(RectTransform parent)
         {
             weaponDetailPanel = CreateImage("Weapon Detail Panel", parent, Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, .5f)).gameObject;
+                Vector2.zero, Vector2.zero, new Color32(55,25,44,255)).gameObject;
             var dismiss = CreateButton("Close Weapon Detail Blank", (RectTransform)weaponDetailPanel.transform,
                 Vector2.zero, Vector2.one, string.Empty, 1, Color.clear);
             SetTransparentHitArea(dismiss);
             dismiss.onClick.AddListener(CloseWeaponDetail);
             var panel = CreateImage("Weapon Detail Window", weaponDetailPanel.transform,
-                new Vector2(54f / 720f, 550f / 1400f), new Vector2(666f / 720f, 1150f / 1400f),
-                Vector2.zero, Vector2.zero, Color.white);
-            var detailImage = panel.GetComponent<Image>();
-            detailImage.sprite = GunArmyArt.OpenBagPanel;
-            if (detailImage.sprite != null)
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.white);
+            var art = panel.GetComponent<Image>();
+            art.sprite = Resources.Load<Sprite>("GunArmyArt/DetailScroll");
+            art.raycastTarget = true;
+            var fit = panel.gameObject.AddComponent<AspectRatioFitter>();
+            fit.aspectRatio = art.sprite.rect.width / art.sprite.rect.height;
+            fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+
+            // Positions on the 1086 x 1448 scroll, measured from the top left.
+            Vector2 At(float x, float y) => new Vector2(x / 1086f, 1f - y / 1448f);
+            var ink = new Color32(50, 26, 42, 255);
+            var ivory = new Color32(255, 240, 204, 255);
+            Text Label(string key, string value, float x, float y, float width, float height,
+                int size, Color tint)
             {
-                var fit = panel.gameObject.AddComponent<AspectRatioFitter>();
-                fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
-                fit.aspectRatio = detailImage.sprite.rect.width / detailImage.sprite.rect.height;
-                var bounds = CreateRect("Weapon Detail Bounds", weaponDetailPanel.transform,
-                    panel.anchorMin, panel.anchorMax, Vector2.zero, Vector2.zero);
-                panel.SetParent(bounds, false);
+                var text = CreateText("Weapon Detail " + key, panel,
+                    At(x-width/2,y+height/2), At(x+width/2,y-height/2),
+                    Vector2.zero, Vector2.zero, value, size, TextAnchor.MiddleCenter, FontStyle.Bold, tint);
+                text.resizeTextMinSize = 9;
+                return text;
             }
-            panel.GetComponent<Image>().raycastTarget = true;
-            var ink = new Color32(52, 29, 37, 255);
-            CreateText("Weapon Detail Heading", panel, new Vector2(.30f, .87f), new Vector2(.70f, .96f),
-                Vector2.zero, Vector2.zero, "详情", 30, TextAnchor.MiddleCenter, FontStyle.Bold, ink);
-            var close = CreateButton("Close Weapon Detail", panel, new Vector2(.855f, .865f),
-                new Vector2(.965f, .975f), string.Empty, 1, Color.white);
-            close.GetComponent<Image>().sprite = GunArmyArt.OpenBagClose;
-            close.GetComponent<Image>().preserveAspect = true;
+            var close = CreateButton("Close Weapon Detail", panel, At(851,244), At(972,122),
+                string.Empty, 1, Color.clear);
+            SetTransparentHitArea(close);
             close.onClick.AddListener(CloseWeaponDetail);
-            CreateWeaponDetailFrame("Weapon Detail Artwork Frame", panel,
-                new Vector2(.06f, .59f), new Vector2(.425f, .845f));
-            weaponDetailReferenceIcon = CreateImage("Weapon Reference", panel, new Vector2(.085f, .615f),
-                new Vector2(.40f, .82f), Vector2.zero, Vector2.zero, Color.white).GetComponent<Image>();
-            weaponDetailReferenceIcon.preserveAspect = true;
-            weaponDetailReferenceIcon.raycastTarget = false;
-            weaponDetailTitle = CreateText("Weapon Detail Title", panel, new Vector2(.49f, .745f),
-                new Vector2(.88f, .84f), Vector2.zero, Vector2.zero, string.Empty, 26,
-                TextAnchor.MiddleCenter, FontStyle.Bold, ink);
-            weaponDetailTitle.resizeTextForBestFit = true;
-            weaponDetailTitle.resizeTextMinSize = 12;
-            weaponDetailTitle.resizeTextMaxSize = 26;
-            weaponDetailQuality = CreateText("Weapon Detail Quality", panel, new Vector2(.49f, .69f),
-                new Vector2(.88f, .75f), Vector2.zero, Vector2.zero, string.Empty, 22,
-                TextAnchor.MiddleCenter, FontStyle.Bold, ink);
-            var levelBadge = CreateImage("Weapon Detail Level Badge", panel, new Vector2(.57f, .62f),
-                new Vector2(.80f, .68f), Vector2.zero, Vector2.zero, new Color32(218, 145, 53, 255));
-            levelBadge.GetComponent<Image>().sprite = GunArmyVisuals.GetRoundedRectSprite();
-            levelBadge.GetComponent<Image>().type = Image.Type.Sliced;
-            levelBadge.GetComponent<Image>().raycastTarget = false;
-            weaponDetailLevel = CreateText("Weapon Detail Level", levelBadge, Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, string.Empty, 20, TextAnchor.MiddleCenter, FontStyle.Bold, Color.white);
-            for (var index = 0; index < weaponDetailStars.Length; index++)
+            Label("Heading", "法器详情", 543,209,204,57,28,ink);
+            weaponDetailTitle = Label("Title","",543,286,570,80,39,ink);
+            for (int i=0; i<weaponDetailStars.Length; i++)
             {
-                var left = .49f + index * .056f;
-                var star = CreateImage("Weapon Detail Star " + index, panel, new Vector2(left, .557f),
-                    new Vector2(left + .05f, .61f), Vector2.zero, Vector2.zero, Color.white).GetComponent<Image>();
+                var star = CreateImage("Weapon Detail Star " + i, panel, At(521,369), At(565,325),
+                    Vector2.zero, Vector2.zero, Color.white).GetComponent<Image>();
                 star.sprite = GunArmyArt.OpenBagStar;
                 star.preserveAspect = true;
                 star.raycastTarget = false;
-                weaponDetailStars[index] = star;
+                weaponDetailStars[i] = star;
             }
-            weaponDetailDamage = CreateWeaponDetailStat(panel, "Damage", "伤害", .06f, .39f, ink);
-            weaponDetailLeft = CreateWeaponDetailStat(panel, "Rate", "射速", .52f, .39f, ink);
-            weaponDetailRight = CreateWeaponDetailStat(panel, "Dps", "秒伤", .06f, .225f, ink);
-            weaponDetailTrait = CreateWeaponDetailStat(panel, "Trait", "特性", .52f, .225f, ink);
-            weaponDetailExperienceText = CreateText("Weapon Detail Experience Label", panel,
-                new Vector2(.20f, .16f), new Vector2(.80f, .21f), Vector2.zero, Vector2.zero,
-                string.Empty, 22, TextAnchor.MiddleCenter, FontStyle.Bold, ink);
-            var track = CreateImage("Weapon Detail Experience Track", panel, new Vector2(.20f, .115f),
-                new Vector2(.80f, .145f), Vector2.zero, Vector2.zero, new Color32(112, 90, 76, 255));
-            track.GetComponent<Image>().raycastTarget = false;
+            weaponDetailReferenceIcon = CreateImage("Weapon Reference", panel, At(356,713), At(730,363),
+                Vector2.zero, Vector2.zero, Color.white).GetComponent<Image>();
+            weaponDetailReferenceIcon.preserveAspect = true;
+            weaponDetailReferenceIcon.raycastTarget = false;
+            weaponDetailQuality = Label("Quality","",446,740,122,52,25,ivory);
+            weaponDetailLevel = Label("Level","",623,740,156,52,25,ivory);
+            Text Stat(string key, string title, float x, float y)
+            {
+                Label(key+" Label",title,x,y,270,46,23,ink);
+                return Label(key+" Value","",x,y+48,284,59,30,ink);
+            }
+            weaponDetailDamage = Stat("Damage","伤害",380,858);
+            weaponDetailLeft = Stat("Rate","射速",706,858);
+            weaponDetailRight = Stat("Dps","秒伤",380,980);
+            weaponDetailTrait = Stat("Trait","特性",706,980);
+            weaponDetailExperienceText = Label("Experience Label","",543,1104,520,54,25,ink);
             weaponDetailExperienceFill = CreateImage("Weapon Detail Experience Fill", panel,
-                new Vector2(.207f, .121f), new Vector2(.793f, .139f), Vector2.zero, Vector2.zero,
-                new Color32(255, 186, 45, 255)).GetComponent<Image>();
+                At(273,1170), At(811,1146), Vector2.zero, Vector2.zero,
+                new Color32(255,180,44,255)).GetComponent<Image>();
             weaponDetailExperienceFill.sprite = GunArmyVisuals.GetRoundedRectSprite();
             weaponDetailExperienceFill.type = Image.Type.Filled;
             weaponDetailExperienceFill.fillMethod = Image.FillMethod.Horizontal;
             weaponDetailExperienceFill.fillOrigin = (int)Image.OriginHorizontal.Left;
             weaponDetailExperienceFill.raycastTarget = false;
             SetModalActive(weaponDetailPanel, false);
-        }
-
-        private Text CreateWeaponDetailStat(RectTransform panel, string key, string label,
-            float left, float bottom, Color ink)
-        {
-            var frame = CreateWeaponDetailFrame("Weapon Detail " + key + " Frame", panel,
-                new Vector2(left, bottom), new Vector2(left + .42f, bottom + .14f));
-            CreateText("Weapon Detail " + key + " Label", frame, new Vector2(.08f, .53f),
-                new Vector2(.92f, .88f), Vector2.zero, Vector2.zero, label, 21,
-                TextAnchor.MiddleCenter, FontStyle.Bold, ink);
-            return CreateText("Weapon Detail " + key + " Value", frame, new Vector2(.08f, .10f),
-                new Vector2(.92f, .51f), Vector2.zero, Vector2.zero, string.Empty, 24,
-                TextAnchor.MiddleCenter, FontStyle.Bold, ink);
         }
 
         private void OpenWeaponDetail(int weaponIndex)
@@ -1089,21 +1110,24 @@ namespace GunArmy
             var level = progress.Unlocked ? Mathf.Max(1, progress.Level) : 1;
             var equipped = game.SaveData.Turrets.Find(item => item.Type == weapon.Type);
             var quality = equipped != null ? equipped.Quality : progress.Quality;
-            var multiplier = Mathf.Pow(2f, level - 1) * GunArmyProgression.QualityMultiplier(quality);
+            var multiplier = GunArmyProgression.DamageFactor(level, quality);
             weaponDetailTitle.text = weapon.DisplayName;
-            weaponDetailQuality.text = "品质：" + GunArmyProgression.QualityName(quality);
+            weaponDetailQuality.text = GunArmyProgression.QualityName(quality);
             weaponDetailLevel.text = "等级 " + level;
             for (var index = 0; index < weaponDetailStars.Length; index++)
             {
                 weaponDetailStars[index].gameObject.SetActive(index <= (int)weapon.Rarity);
                 weaponDetailStars[index].color = new Color32(255, 205, 35, 255);
-                var left = .685f + (index - (int)weapon.Rarity * .5f) * .056f - .025f;
-                weaponDetailStars[index].rectTransform.anchorMin = new Vector2(left, .557f);
-                weaponDetailStars[index].rectTransform.anchorMax = new Vector2(left + .05f, .61f);
+                float center = .5f + (index - (int)weapon.Rarity * .5f) * .048f;
+                weaponDetailStars[index].rectTransform.anchorMin = new Vector2(center-.021f,.744f);
+                weaponDetailStars[index].rectTransform.anchorMax = new Vector2(center+.021f,.776f);
             }
             weaponDetailReferenceIcon.sprite = GunArmyArt.GetWeaponReference(weapon.Type);
             weaponDetailReferenceIcon.enabled = weaponDetailReferenceIcon.sprite != null;
+            SetModalActive(weaponDetailPanel, true);
+            Canvas.ForceUpdateCanvases();
             NormalizeWeaponImageVisual(weaponDetailReferenceIcon, weapon.Type, false);
+            GunArmyQualityFx.Bind(weaponDetailReferenceIcon, weapon.Type, quality);
             weaponDetailDamage.text = (weapon.Damage * multiplier).ToString("0.##");
             weaponDetailLeft.text = (1f / Mathf.Max(.01f, weapon.FireInterval)).ToString("0.##") + "/秒";
             weaponDetailRight.text = GunArmyProgression.FormatDps(weapon.BaseDps * multiplier);
@@ -1112,7 +1136,6 @@ namespace GunArmy
             var required = GunArmyProgression.ExperienceForNextLevel(level);
             weaponDetailExperienceText.text = $"经验 {experience} / {required}";
             weaponDetailExperienceFill.fillAmount = Mathf.Clamp01((float)experience / required);
-            SetModalActive(weaponDetailPanel, true);
             weaponDetailPanel.transform.SetAsLastSibling();
             game.Feedback.Play(GunArmySound.Click);
         }
@@ -1151,6 +1174,10 @@ namespace GunArmy
         private void OpenCollection()
         {
             EnsureCollectionBuilt();
+            CloseBackpackDetail();
+            backpackFilterMenu.SetActive(false);
+            backpackRarityFilter = -1;
+            backpackPage = 0;
             game.RefreshPauseState();
             SetGameplayHudInputEnabled(false);
             collectionPanel.transform.SetAsLastSibling();
@@ -1274,6 +1301,12 @@ namespace GunArmy
             coinText.resizeTextForBestFit = true;
             coinText.resizeTextMinSize = 12;
             coinText.resizeTextMaxSize = 27;
+#if UNITY_EDITOR
+            localAdButton = CreateButton("Local Coin Ad",coinBalanceArtwork,
+                new Vector2(1.04f,0f),new Vector2(1.72f,1f),"模拟广告",24,new Color32(67,42,81,245));
+            localAdButton.onClick.AddListener(ClaimLocalAd);
+            localAdButton.gameObject.SetActive(LocalAdEnabled);
+#endif
             multiplierText = CreateText("Multiplier", coinBalanceArtwork, new Vector2(.64f, .12f), new Vector2(.95f, .91f),
                 Vector2.zero, Vector2.zero, string.Empty, 24, TextAnchor.MiddleCenter, FontStyle.Bold, Color.black);
             multiplierText.resizeTextMinSize = 10;
@@ -1370,6 +1403,7 @@ namespace GunArmy
             SetWaveBannerNumber(game.CurrentWave);
             waveBannerText.raycastTarget = false;
             waveBannerReveal = waveBanner.AddComponent<GunArmyUIReveal>();
+            BuildBossStrip(informationRoot);
             // The battle HUD uses one consistent gold treatment. This also covers
             // runtime-only labels such as the selected turret detail.
             foreach (var hudText in hudPanel.GetComponentsInChildren<Text>(true))
@@ -1492,7 +1526,127 @@ namespace GunArmy
 
         private void LateUpdate()
         {
-            if (game != null) RefreshArtifactSlots();
+            if (game != null)
+            {
+                RefreshArtifactSlots();
+                RefreshBossBars();
+            }
+        }
+
+        private Image BossArt(string key, Transform parent, float x, float y, float right, float top,
+            Color32 color, bool circle = false)
+        {
+            var image = CreateImage(key, parent, new Vector2(x,y), new Vector2(right,top),
+                Vector2.zero, Vector2.zero, color).GetComponent<Image>();
+            image.raycastTarget = false;
+            image.sprite = circle ? GunArmyVisuals.GetCircleSprite() : GunArmyVisuals.GetRoundedRectSprite();
+            image.type = circle ? Image.Type.Simple : Image.Type.Sliced;
+            if (!circle) image.pixelsPerUnitMultiplier = key == "Violet backing" || key == "Boss Strip" ? 1.75f : 5f;
+            image.preserveAspect = circle;
+            return image;
+        }
+
+        // Square face crops in 199px walk_00 coordinates, retaining identifying headwear.
+        // Lantern and umbrella use their full silhouettes.
+        private static readonly Rect[] BossPortraitBounds =
+        {
+            new Rect(68,50,64,64), new Rect(73,17,56,56), new Rect(45,5,109,169),
+            new Rect(65,15,70,70), new Rect(71,58,58,58), new Rect(42,57,115,119),
+            new Rect(72,58,56,56), new Rect(67,12,66,66), new Rect(68,31,64,64),
+            new Rect(68,18,62,62)
+        };
+
+        private static void SetBossPortrait(Image image, int kind)
+        {
+            image.sprite = GunArmyArtifactArt.EnemyFrame(kind,0);
+            Rect bounds = (uint)kind < BossPortraitBounds.Length
+                ? BossPortraitBounds[kind] : new Rect(0,0,199,199);
+            float scale = .88f / Mathf.Max(bounds.width,bounds.height);
+            Vector2 center = new Vector2(bounds.center.x,199f - bounds.center.y);
+            var rect = image.rectTransform;
+            rect.anchorMin = Vector2.one * .5f - center * scale;
+            rect.anchorMax = rect.anchorMin + Vector2.one * (199f * scale);
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+        }
+
+        private void BuildBossStrip(RectTransform parent)
+        {
+            var gold = new Color32(240,175,78,255);
+            var dark = new Color32(34,20,46,255);
+            bossStrip = BossArt("Boss Strip",parent,.05f,1.03f,.95f,2.02f,gold).rectTransform;
+            var inside = BossArt("Violet backing",bossStrip,.005f,.035f,.995f,.965f,dark).rectTransform;
+            foreach (float x in new[]{.018f,.982f})
+            {
+                var stud = BossArt("Gold stud",inside,x,.46f,x,.54f,gold,true);
+                stud.rectTransform.sizeDelta = new Vector2(6f,0f);
+            }
+            for (int i=0;i<2;i++)
+            {
+                var slot = bossSlots[i] = CreateRect("Boss " + i,inside,Vector2.zero,Vector2.one,Vector2.zero,Vector2.zero);
+                var ring = BossArt("Portrait ring",slot,.029f,.06f,.245f,.94f,gold,true).rectTransform;
+                var face = BossArt("Portrait ground",ring,.045f,.045f,.955f,.955f,new Color32(75,44,83,255),true);
+                face.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+                var square = new GameObject("Portrait square",typeof(RectTransform),typeof(AspectRatioFitter));
+                square.transform.SetParent(face.transform,false);
+                var fit = square.GetComponent<AspectRatioFitter>();
+                fit.aspectRatio = 1f;
+                fit.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
+                var portrait = bossFaces[i] = CreateImage("Portrait",square.transform,Vector2.zero,
+                    Vector2.one,Vector2.zero,Vector2.zero,Color.white).GetComponent<Image>();
+                portrait.preserveAspect = true;
+                portrait.raycastTarget = false;
+                bossTitles[i] = CreateText("Boss Name",slot,new Vector2(.27f,.49f),new Vector2(.95f,.98f),
+                    Vector2.zero,Vector2.zero,"",25,TextAnchor.MiddleLeft,FontStyle.Bold,HudGoldColor);
+                var rim = BossArt("Health rim",slot,.27f,.14f,.95f,.455f,gold).rectTransform;
+                var track = BossArt("Health track",rim,.008f,.07f,.992f,.93f,new Color32(46,14,32,255)).rectTransform;
+                bossFills[i] = BossArt("Health",track,.01f,.12f,.99f,.88f,new Color32(199,23,57,255));
+                BossArt("Gloss",bossFills[i].rectTransform,.04f,.62f,.96f,.88f,new Color32(255,130,120,220));
+            }
+            bossStrip.gameObject.SetActive(false);
+        }
+
+        private void RefreshBossBars()
+        {
+            var plan = game.CurrentLevelPlan;
+            if (!bossStrip || plan.Level <= 0) return;
+            bool pair = plan.BossCount == 2 && plan.BossKindAt(1) != plan.BossKindAt(0);
+            int groups = pair ? 2 : 1;
+            if (bossLevel != plan.Level)
+            {
+                bossLevel = plan.Level;
+                bossStrip.anchorMin = new Vector2(pair ? .05f : .27f,1.03f);
+                bossStrip.anchorMax = new Vector2(pair ? .95f : .73f,2.02f);
+                for (int i=0;i<groups;i++)
+                {
+                    bossSlots[i].anchorMin = new Vector2(i*.5f,0);
+                    bossSlots[i].anchorMax = new Vector2(pair ? (i+1)*.5f : 1,1);
+                    int kind = plan.BossKindAt(i);
+                    SetBossPortrait(bossFaces[i],kind);
+                    bossTitles[i].text = GunArmyLevelDesign.BossTitle(kind) +
+                        (!pair && plan.BossCount > 1 ? " ×" + plan.BossCount : "");
+                }
+            }
+            float left = game.BossEntered ? 0 : 1;
+            float right = left;
+            foreach (var enemy in GunArmyEnemy.Active)
+            {
+                if (!enemy || !enemy.IsBoss || !enemy.isActiveAndEnabled || enemy.Health <= 0) continue;
+                float fraction = Mathf.Clamp01((float)(enemy.Health / enemy.MaxHealth));
+                if (!game.BossEntered) continue;
+                if (pair && enemy.SpiritKind == plan.BossKindAt(1)) right += fraction;
+                else if (enemy.SpiritKind == plan.BossKindAt(0))
+                    left += fraction / (pair ? 1 : plan.BossCount);
+            }
+            // Keep the roster until the wave changes, even if only escorts remain.
+            bossStrip.gameObject.SetActive(true);
+            for (int i=0;i<2;i++)
+            {
+                float health = i == 0 ? left : right;
+                bossSlots[i].gameObject.SetActive(i < groups);
+                bossFills[i].gameObject.SetActive(health > 0);
+                bossFaces[i].color = health > 0 ? Color.white : new Color32(135,135,135,255);
+                bossFills[i].rectTransform.anchorMax = new Vector2(.01f + .98f * health,.88f);
+            }
         }
 
         private void RefreshArtifactSlots()
@@ -2242,8 +2396,29 @@ namespace GunArmy
             chestReveal = chestPanel.AddComponent<GunArmyUIReveal>();
 
             const string art = "GunArmyArt/开袋1130/";
+
+            Sprite LoadChestSprite(string name)
+            {
+                string path = art + name;
+                var sprite = Resources.Load<Sprite>(path);
+
+#if UNITY_EDITOR
+                if (sprite == null)
+                {
+                    sprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(
+                        "Assets/GunArmy/Resources/" + path + ".png");
+                }
+#endif
+
+                if (sprite == null)
+                {
+                    Debug.LogError("Chest sprite missing: " + path);
+                }
+
+                return sprite;
+            }
             var cardArt = CreateOpenBagImage("Chest Card Panel", panel, 30f, 100f, 660f, 745f,
-                Resources.Load<Sprite>(art + "底框"));
+                LoadChestSprite("底框"));
             chestCardFrame = cardArt.GetComponent<Image>();
             chestCardFrame.preserveAspect = true;
             chestCardFrame.raycastTarget = true;
@@ -2266,7 +2441,28 @@ namespace GunArmy
                 TextAnchor.MiddleCenter, FontStyle.Bold, Color.white);
             var experienceOutline = chestExperienceText.gameObject.AddComponent<Outline>();
             experienceOutline.effectColor = ChestInkColor;
-            var star = Resources.Load<Sprite>(art + "星-50x50");
+
+            // Chest text clarity
+            chestNameText.fontStyle = FontStyle.Normal;
+            chestNameText.fontSize = 28;
+            chestNameText.resizeTextMinSize = 20;
+            chestNameText.resizeTextMaxSize = 28;
+
+            chestNameOutline.effectColor = new Color32(45, 25, 12, 255);
+            chestNameOutline.effectDistance = new Vector2(0.7f, -0.7f);
+
+            chestQualityText.fontStyle = FontStyle.Normal;
+            chestQualityText.fontSize = 20;
+            chestQualityText.resizeTextMinSize = 16;
+            chestQualityText.resizeTextMaxSize = 20;
+
+            chestExperienceText.fontStyle = FontStyle.Normal;
+            chestExperienceText.fontSize = 22;
+            chestExperienceText.resizeTextMinSize = 18;
+            chestExperienceText.resizeTextMaxSize = 22;
+
+            experienceOutline.effectDistance = new Vector2(0.6f, -0.6f);
+            var star = LoadChestSprite("星-50x50");
             for (var i = 0; i < chestStars.Length; i++)
             {
                 chestStars[i] = CreateOpenBagImage("Chest Rarity Star", panel, 335f,
@@ -2293,6 +2489,7 @@ namespace GunArmy
                 chestSilhouetteIcon.material = chestSilhouetteMaterial;
             }
 
+            EnsureChestHints();
             chestDpsText = CreateUpdatedText("Chest DPS", panel, 284f, 705f, 192f, 34f,
                 string.Empty, 24, TextAnchor.MiddleCenter, ChestInkColor);
             var closeChestButton = CreateButton("Close Chest", panel,
@@ -2302,21 +2499,21 @@ namespace GunArmy
             closeChestButton.onClick.AddListener(game.CloseChest);
 
             chestBuyButton = CreateOpenBagButton("Chest Offer", panel, 58f, 848f, 299f, 110f,
-                string.Empty, 33, Resources.Load<Sprite>(art + "开袋按钮2-高110"));
+                string.Empty, 33, LoadChestSprite("开袋按钮2-高110"));
             chestOfferText = chestBuyButton.GetComponentInChildren<Text>();
             SetChestPriceLabel(chestOfferText, .32f, .91f);
             chestOfferReveal = chestBuyButton.gameObject.AddComponent<GunArmyUIReveal>();
             chestBuyButton.onClick.AddListener(game.BuyChestOffer);
 
             chestMakeupButton = CreateOpenBagButton("Chest Makeup Difference", panel, 58f, 848f,
-                299f, 110f, string.Empty, 27, Resources.Load<Sprite>(art + "开袋按钮-高110"));
+                299f, 110f, string.Empty, 27, LoadChestSprite("开袋按钮-高110"));
             chestMakeupButton.onClick.AddListener(game.WatchAdToMakeUpChestDifference);
             chestMakeupLabel = chestMakeupButton.GetComponentInChildren<Text>();
             SetChestPriceLabel(chestMakeupLabel, .22f, .50f);
             chestMakeupButton.gameObject.SetActive(false);
 
             chestSkipButton = CreateOpenBagButton("Skip Chest", panel, 385f, 848f, 253f, 110f,
-                "跳过", 38, Resources.Load<Sprite>(art + "紫色按键-高110"));
+                "跳过", 38, LoadChestSprite("紫色按键-高110"));
             chestSkipButton.onClick.AddListener(game.SkipChestOffer);
             SetModalActive(chestPanel, false);
         }
@@ -2713,7 +2910,7 @@ namespace GunArmy
             rebirthMultiplierBeforeText = PopupText(card, "Before", "", 512, 584, 77, 55, 19);
             PopupText(card, "Multiplier Arrow", "→", 589, 584, 24, 55, 18);
             rebirthMultiplierText = PopupText(card, "After", "", 613, 584, 80, 55, 19);
-            PopupText(card, "Reset Hint", "重生后从第 1 波重新开始", 104, 681, 560, 66, 26);
+            PopupText(card, "Reset Hint", "从第 1 关重新开始，保留金币和法器成长", 104, 681, 560, 66, 23);
             PopupButton(card, group, "确认重生按钮_250x68", 109, 817, 250, 68).onClick.AddListener(ConfirmRebirth);
             PopupText(card, "Confirm", "确认重生", 109, 817, 250, 68, 25);
             PopupButton(card, group, "返回按钮_240x77", 420, 812, 240, 77).onClick.AddListener(CloseRebirth);
@@ -2796,14 +2993,30 @@ namespace GunArmy
             stageHintUntil = Time.unscaledTime + 2f;
         }
 
+        public void ShowArtifactReceipt(WeaponData weapon, WeaponQuality quality, bool duplicate)
+        {
+            var name = GunArmyProgression.QualityName(quality) + weapon.DisplayName;
+            EnsureChestHints();
+            chestNoteText.text = duplicate
+                ? $"获得{name}，经验 +{GunArmyProgression.QualityExperience(quality)}"
+                : $"已获得{name}，已放入背包";
+        }
+
+        public void ShowMakeupCancelled()
+        {
+            if (!game.IsChestOpen || !chestContent) return;
+            EnsureChestHints();
+            chestNoteText.text = "未完成购买，报价已保留";
+        }
+
+        public void ShowRebirthUnlocked() =>
+            ShowStageHint("重生已解锁，可继续挑战本关");
+
         private void OpenRebirth()
         {
             if (!game.CanRebirth)
             {
-                var wave = GunArmyGame.RebirthUnlockAfterWave;
-                ShowStageHint(game.SaveData.RebirthUnlocked
-                    ? $"到达第{wave + 1}关后可重生"
-                    : $"第{wave}关之后解锁");
+                ShowStageHint("挑战失败后可重生");
                 return;
             }
 
@@ -2812,9 +3025,8 @@ namespace GunArmy
             rebirthCurrentWaveText.text = game.CurrentWave.ToString();
             rebirthResetWaveText.text = "1";
             rebirthRewardText.text = GunArmyProgression.FormatCoins(game.RebirthCoinReward);
-            rebirthMultiplierBeforeText.text = $"x{game.SaveData.CoinMultiplier:0.0}";
-            rebirthMultiplierText.text = $"x{game.RebirthMultiplierAfter:0.0}";
-            game.RefreshPauseState();
+            rebirthMultiplierBeforeText.text = $"x{game.SaveData.CoinMultiplier:0.0#}";
+            rebirthMultiplierText.text = $"x{game.RebirthMultiplierAfter:0.0#}";
             SetModalActive(rebirthPanel, true);
             game.Feedback.Play(GunArmySound.Click);
         }
@@ -2829,7 +3041,7 @@ namespace GunArmy
         private void ConfirmRebirth()
         {
             SetModalActive(rebirthPanel, false);
-            game.PerformRebirth();
+            if (!game.PerformRebirth()) game.RefreshPauseState();
         }
 
         private void Update()
@@ -2848,7 +3060,7 @@ namespace GunArmy
                 refreshOnlineRewardValues?.Invoke();
 
             coinText.text = GunArmyProgression.FormatCoins(game.Coins);
-            multiplierText.text = $"×{game.SaveData.CoinMultiplier:0.0}";
+            multiplierText.text = $"×{game.SaveData.CoinMultiplier:0.0#}";
              shareRewardText.text = GunArmyPlatformService.Current.SupportsShare
                  ? "+" + GunArmyProgression.FormatCoins(GunArmyProgression.ShareReward(
                      game.SaveData.HighestWave, game.SaveData))
@@ -3037,6 +3249,8 @@ namespace GunArmy
             chestNameText.text = "???";
             chestNameText.color = Color.white;
             chestDpsText.text = string.Empty;
+            EnsureChestHints();
+            chestBenefitText.text = chestNoteText.text = string.Empty;
             chestLevelText.text = string.Empty;
             chestExperienceText.text = string.Empty;
             chestQualityText.text = string.Empty;
@@ -3094,6 +3308,7 @@ namespace GunArmy
             chestRollIndex++;
             ShowChestWeaponSilhouette(weapon);
             chestOfferIcon.enabled = false;
+            GunArmyQualityFx.Bind(chestSilhouetteIcon, weapon.Type, WeaponQuality.Normal);
         }
 
         private void ShowChestWeaponSilhouette(WeaponData weapon)
@@ -3207,15 +3422,11 @@ namespace GunArmy
             var data = game.SaveData;
             mainCoinsText.text = $"金币  {GunArmyProgression.FormatCoins(data.Coins)}";
             recordText.text =
-                $"当前 {data.CurrentWave}波    最高 {data.HighestWave}波    幸运 {data.Luck}    金币倍率 x{data.CoinMultiplier:0.0}";
+                $"当前 {data.CurrentWave}波    最高 {data.HighestWave}波    幸运 {data.Luck}    金币倍率 x{data.CoinMultiplier:0.0#}";
             rebirthButton.interactable = true;
-            if (!data.RebirthUnlocked)
+            if (!game.CanRebirth)
             {
-                rebirthButtonText.text = "重生\n通关第20关解锁";
-            }
-            else if (!game.CanRebirth)
-            {
-                rebirthButtonText.text = "重生\n再次到达21波";
+                rebirthButtonText.text = "重生\n失败后解锁";
             }
             else
             {
@@ -3235,13 +3446,9 @@ namespace GunArmy
             rebirthButton.interactable = true;
             if (rebirthLockImage != null)
                 rebirthLockImage.gameObject.SetActive(!canRebirth);
-            if (!game.SaveData.RebirthUnlocked)
+            if (!canRebirth)
             {
-                rebirthButtonText.text = "第20关解锁";
-            }
-            else if (!canRebirth)
-            {
-                rebirthButtonText.text = "到21关可用";
+                rebirthButtonText.text = "失败后解锁";
             }
             else
             {
@@ -3304,6 +3511,7 @@ namespace GunArmy
                 profileShowcaseIcons[slot].sprite = GunArmyArt.GetWeaponReference(turret.Type);
                 profileShowcaseIcons[slot].color = Color.white;
                 NormalizeWeaponImageVisual(profileShowcaseIcons[slot], turret.Type, false);
+                GunArmyQualityFx.Bind(profileShowcaseIcons[slot], turret.Type, turret.Quality);
                 profileShowcaseOutlines[slot].effectColor = DeliveredRarityColors[(int)weapon.Rarity];
                 profileShowcaseTierIcons[slot].sprite = GunArmyArt.GetUpdate20261105BackpackPart(8);
             }
@@ -3361,6 +3569,17 @@ namespace GunArmy
             }
         }
 
+        private void EnsureChestHints()
+        {
+            if (chestBenefitText == null)
+                chestBenefitText = CreateUpdatedText("Chest Quality Benefit", chestContent,
+                    110f, 662f, 500f, 32f, string.Empty, 22, TextAnchor.MiddleCenter, ChestInkColor);
+            if (chestNoteText == null)
+                chestNoteText = CreateUpdatedText("Chest Purchase Note", chestContent,
+                    110f, 750f, 500f, 34f, string.Empty, 22, TextAnchor.MiddleCenter, new Color32(125,53,22,255));
+            chestBenefitText.raycastTarget = chestNoteText.raycastTarget = false;
+        }
+
         private void RefreshChest()
         {
             var weapon = game.ChestOffer;
@@ -3381,6 +3600,8 @@ namespace GunArmy
                 ShowChestWeaponSilhouette(weapon);
             }
             RefreshChestActions(price);
+            GunArmyQualityFx.Bind(chestOfferIcon, weapon.Type, progress.Unlocked ? quality : WeaponQuality.Normal);
+            GunArmyQualityFx.Bind(chestSilhouetteIcon, weapon.Type, progress.Unlocked ? WeaponQuality.Normal : quality);
             chestNameText.text = weapon.DisplayName;
             chestNameText.color = GunArmyProgression.RarityColor(weapon.Rarity);
             var level = progress.Unlocked ? progress.Level : 1;
@@ -3389,6 +3610,9 @@ namespace GunArmy
             chestLevelText.text = level.ToString();
             chestExperienceText.text = $"{experience}/{requiredExperience}";
             chestQualityText.text = GunArmyProgression.QualityName(quality);
+            EnsureChestHints();
+            chestBenefitText.text = GunArmyEconomy.OfferBenefit(quality);
+            chestNoteText.text = GunArmyEconomy.OfferNote(weapon,quality,price,progress);
             chestExperienceFill.anchorMax = new Vector2(Mathf.Clamp01((float)experience / requiredExperience), 1f);
             var starCount = (int)weapon.Rarity + 1;
             for (var i = 0; i < chestStars.Length; i++)
@@ -3401,8 +3625,7 @@ namespace GunArmy
                 star.rectTransform.anchorMax = new Vector2(363f / UpdatedDesignWidth + shift,
                     star.rectTransform.anchorMax.y);
             }
-            var damageMultiplier = Mathf.Pow(2f, Mathf.Max(0, level - 1)) *
-                GunArmyProgression.QualityMultiplier(quality);
+            var damageMultiplier = GunArmyProgression.DamageFactor(level, quality);
             // 只显示当前武器含等级和品质倍率的单座秒伤。
             var weaponDps = weapon.BaseDps * damageMultiplier;
             chestDpsText.text = GunArmyProgression.FormatDps(weaponDps);
@@ -3414,6 +3637,7 @@ namespace GunArmy
             var pending = game.IsChestMakeupAdPending;
             chestBuyButton.gameObject.SetActive(canBuy && !chestRollActive);
             chestSkipButton.gameObject.SetActive(!chestRollActive);
+            chestSkipButton.interactable = !pending && !chestRollActive;
             chestMakeupButton.gameObject.SetActive(!canBuy && !chestRollActive);
             chestBuyButton.interactable = canBuy && !chestRollActive &&
                 !game.ChestOfferRequiresReveal && !pending;
