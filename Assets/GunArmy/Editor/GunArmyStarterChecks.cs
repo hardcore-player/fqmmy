@@ -34,12 +34,59 @@ namespace GunArmy
                 d.Coins==coins,"offer at "+d.CurrentWave);
         }
 
+        static void CheckMirror()
+        {
+            var d=At(2);
+            d.Coins=108;
+            Offer(d,false,true,WeaponQuality.Shiny,240);
+            d.CurrentWave=d.HighestWave=3;
+            Offer(d,false,false,WeaponQuality.Shiny,240);
+            Require(GunArmyEconomy.OpenOffer(d,true,out var w,out var q) &&
+                w.Type==WeaponType.Arkham && q==WeaponQuality.Normal &&
+                d.PendingChestOfferPrice==1800 && d.TutorialDraws==12,"mirror");
+            d=Reload(d);
+            Require(!GunArmyEconomy.OpenOffer(d,false,out w,out q) &&
+                w.Type==WeaponType.Arkham && q==WeaponQuality.Normal,"restore mirror");
+            var skip=Reload(d);
+            Require(GunArmyEconomy.OpenOffer(skip,true,out _,out _) &&
+                skip.Coins==108 && Reload(skip).TutorialDraws==12,"skip mirror");
+            skip.HasPendingChestOffer=false;
+            skip.HighestWave=8;
+            skip.TutorialDraws=4;
+            skip=Reload(skip);
+            GunArmyEconomy.OpenOffer(skip,false,out _,out _);
+            Require(skip.TutorialDraws==4,"old progress");
+            var tx=new GunArmyChestPurchase();
+            Action<bool> reply=null;
+            int wins=0;
+            void Start() => tx.Simulate(d,cb=>reply=cb,()=>true,(ok,up)=>{
+                if (!ok) return;
+                wins++;
+                GunArmyEconomy.OpenOffer(d,false,out _,out _);
+            });
+            Start();
+            reply(false);
+            Require(d.Coins==108 && d.HasPendingChestOffer && wins==0,"cancel mirror");
+            Start();
+            reply(true);
+            reply(true);
+            var mirror=d.WeaponCollection.Single(x=>x.Type==WeaponType.Arkham);
+            Require(wins==1 && d.Coins==0 && mirror.Unlocked && mirror.Experience==0 &&
+                mirror.Quality==WeaponQuality.Normal && d.HasPendingChestOffer &&
+                d.EnhancedDraws==2,"mirror granted once and next quote");
+            d=Reload(d);
+            Require(d.TutorialDraws==12 && d.WeaponCollection.Any(x=>x.Type==WeaponType.Arkham && x.Unlocked),"saved mirror");
+            d.CurrentWave=d.HighestWave=4;
+            Offer(d,true,true,WeaponQuality.Shiny,60);
+        }
+
         public static string Check()
         {
             var saved = Random.state;
             try
             {
                 Random.InitState(20261217);
+                CheckMirror();
                 var w = WeaponCatalog.Pistol;
                 const WeaponQuality shiny = WeaponQuality.Shiny;
                 const WeaponQuality electric = WeaponQuality.Electric;
@@ -96,7 +143,7 @@ namespace GunArmy
                 var missed=At(5);
                 Offer(missed,false,true,electric,3600);
                 Require(missed.TutorialDraws==32,"no catchup");
-                return "PASS stages 1/2/4/5, restore, skip, price lock, first purchase, 6 owned tiers, rebirth";
+                return "PASS stages 1/2/3/4/5, restore, skip, price lock, first purchase, 6 owned tiers, rebirth";
             }
             finally { Random.state=saved; }
         }

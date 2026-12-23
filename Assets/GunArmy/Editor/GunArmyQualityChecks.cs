@@ -47,7 +47,11 @@ namespace GunArmy
         public static string Check()
         {
             double[] basis={100,9,1,.12,.015,.0018,.0002};
-            int[] xp={1,2,5,15,50,150,1000};
+            int[] xp={1,2,4,7,11,16,24};
+            int[] power={1,2,5,15,50,150,1000};
+            foreach(int level in new[]{1,4,5,6,10,30})
+                Require(Math.Abs(GunArmyProgression.DamageFactor(level,WeaponQuality.Normal) /
+                    (Math.Pow(2,Math.Min(4,level-1))*Math.Pow(1.2,Math.Max(0,level-5))) - 1) < 0.00001, "growth "+level);
             string[] names={"普通","闪亮","电能","宇宙","神秘","传说","究极"};
             int distributions=0;
             foreach(int stage in new[]{1,30,200})
@@ -94,7 +98,7 @@ namespace GunArmy
                 Require((p.Level-1)*(p.Level-1)+p.Experience==xp[j] &&
                     p.Experience>=0 && p.Experience<2*p.Level-1,"duplicate xp");
                 Require(Mathf.Approximately(GunArmyProgression.GetDps(w,p),
-                    w.BaseDps*Mathf.Pow(2,p.Level-1)*xp[highest]),"damage");
+                    w.BaseDps*Mathf.Pow(2,p.Level-1)*power[highest]),"damage");
                 pairs++;
             }
             long max=WeaponCatalog.All.Max(w=>GunArmyProgression.GetOfferPrice(w,WeaponQuality.Ultimate));

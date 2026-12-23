@@ -18,12 +18,13 @@ namespace GunArmy
                 Enum.GetValues(typeof(WeaponQuality)).Length != 7 || GunArmyLevelDesign.MaximumLevel != 200)
                 throw new InvalidOperationException("Unexpected economy catalog size");
             long[] prices = {1,12,180,1800,20000,300000,5000000};
+            int[] xp = {1,2,4,7,11,16,24};
             int[] power = {1,2,5,15,50,150,1000};
             for (int i=0; i<7; i++)
             {
                 var q = (WeaponQuality)i;
                 if (GunArmyProgression.QualityMultiplier(q) != power[i] ||
-                    GunArmyProgression.QualityExperience(q) != power[i])
+                    GunArmyProgression.QualityExperience(q) != xp[i])
                     throw new InvalidOperationException("Quality " + q);
                 foreach (var w in weapons)
                     if (GunArmyProgression.GetOfferPrice(w,q) != checked(w.BasePrice*prices[i]))

@@ -34,6 +34,29 @@ namespace GunArmy
 
         public static string Check()
         {
+            var run=GunArmySave.CreateNew();
+            run.TutorialDraws=60;
+            Require(GunArmyProgression.RunHealthFactor(run,200)==1,"first run");
+            int[] waves={9,15,20,30,40,50};
+            float[] totals={2,3.5f,5.5f,9,14,21};
+            for(int i=0;i<waves.Length;i++)
+            {
+                int h=waves[i];
+                run.CurrentWave=run.HighestWave=h;
+                GunArmyProgression.RecordFailure(run);
+                Require(GunArmyProgression.TryRebirth(run) && run.CoinMultiplier==totals[i],"sequence");
+                run.HighestWave=run.CurrentWave=h+6;
+                run=GunArmySave.Deserialize(GunArmySave.Serialize(run));
+                Require(run.RebirthReferenceWave==h && run.TutorialDraws==60,"snapshot");
+                for(int j=-1;j<=6;j++)
+                {
+                    double expected=1+.004*(i+1)*Math.Clamp(j,0,5);
+                    for(int retry=0;retry<2;retry++)
+                        Require(Math.Abs(GunArmyProgression.RunHealthFactor(run,h+j)-expected)<1e-10,"ramp");
+                }
+            }
+            var legacy=GunArmySave.Deserialize(@"{""SaveVersion"":14,""HighestWave"":64,""CurrentWave"":12,""RebirthCount"":9}");
+            Require(legacy.RebirthReferenceWave==64 && GunArmyProgression.RunHealthFactor(legacy,69)==1.12,"legacy cap");
             for(int s=1;s<=200;s++)
             {
                 var sample = new GunArmySaveData { CurrentWave=s, HighestWave=200,

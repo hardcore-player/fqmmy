@@ -1426,7 +1426,8 @@ namespace GunArmy
 
         private void SpawnScheduledEnemy(ScheduledEnemy request, Camera camera, int column, int rowSize)
         {
-            var health = GunArmyLevelDesign.EnemyHealth(CurrentWave, request.BalanceClass);
+            var health = GunArmyLevelDesign.EnemyHealth(CurrentWave, request.BalanceClass)
+                * GunArmyProgression.RunHealthFactor(SaveData, CurrentWave);
             var ordinal = request.Type == EnemyType.Boss ? request.SpawnPointIndex :
                 request.BalanceClass == GunArmyEnemyBalanceClass.Weight ? economyHeavy++ : economyNormal++;
             var coins = GunArmyEconomy.Drop(currentLevelPlan, request.BalanceClass, ordinal);

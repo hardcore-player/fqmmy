@@ -24,6 +24,7 @@ namespace GunArmy
         public int Luck = 1;
         public float CoinMultiplier = 1f;
         public int RebirthCount;
+        public int RebirthReferenceWave;
         public bool RebirthUnlocked;
         public GunArmyCharacter Character = GunArmyCharacter.Male;
         public bool CharacterChosen;
@@ -229,6 +230,10 @@ namespace GunArmy
             data.MusicVolume = Mathf.Clamp01(data.MusicVolume);
             data.SoundVolume = Mathf.Clamp01(data.SoundVolume);
             data.RebirthCount = Mathf.Max(0, data.RebirthCount);
+            // Legacy runs have no snapshot. Adopt the best known wave only once.
+            if (data.RebirthCount == 0) data.RebirthReferenceWave = 0;
+            else if (data.RebirthReferenceWave < 1 || data.RebirthReferenceWave > data.HighestWave)
+                data.RebirthReferenceWave = data.HighestWave;
             data.HealthLevel = Mathf.Clamp(data.HealthLevel, 0, MaxUpgradeLevel);
             data.DamageLevel = Mathf.Clamp(data.DamageLevel, 0, MaxUpgradeLevel);
             data.CoinLevel = Mathf.Clamp(data.CoinLevel, 0, MaxUpgradeLevel);

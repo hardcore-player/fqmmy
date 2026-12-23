@@ -11,7 +11,7 @@ public static class MonsterFormationChecks
     {
         var folder=Path.GetFullPath("../怪物设计V2");
         var baseline=File.ReadAllLines(Path.Combine(folder,"当前200关基线.csv"));
-        var model=File.ReadAllLines(Path.Combine(folder,"第二版200关.csv"));
+        var model=File.ReadAllLines(Path.GetFullPath("Tools/GunArmy/Step9Health.csv"));
         var report=new StringBuilder("关卡,普通,突击,重装,Boss,总数,掉落,随机编制数\n");
         var rng=new Random(20261218);
         int waves=0,elites=0;

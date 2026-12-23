@@ -243,10 +243,15 @@ namespace GunArmy
             int s=d.CurrentWave;
             bool boost=d.EnhancedDraws>0;
             if (boost) d.EnhancedDraws--;
-            if (FirstRunAt(d,s) && (s==2 || s==4 || s==5)
+            if (FirstRunAt(d,s) && (s>=2 && s<=5)
                 && (d.TutorialDraws & (1<<s))==0)
             {
                 d.TutorialDraws |= 1<<s;
+                if (s==3)
+                {
+                    quality=WeaponQuality.Normal;
+                    return WeaponCatalog.Get(WeaponType.Arkham); // 八卦镜
+                }
                 quality=s==5 ? WeaponQuality.Electric : WeaponQuality.Shiny;
                 return WeaponCatalog.Pistol;
             }

@@ -172,11 +172,19 @@ namespace GunArmy
             return first;
         }
 
+        public static double RunHealthFactor(GunArmySaveData data, int wave)
+        {
+            if (data == null || data.RebirthCount <= 0 || data.RebirthReferenceWave <= 0) return 1d;
+            double ramp = Math.Clamp((wave - (double)data.RebirthReferenceWave) / 5d, 0d, 1d);
+            return 1d + Math.Min(.12d, .02d * data.RebirthCount) * ramp;
+        }
+
         public static bool TryRebirth(GunArmySaveData data)
         {
             if (data == null || !data.RebirthUnlocked) return false;
             long reward = RebirthReward(data.CurrentWave, data);
             float next = NextRebirthMultiplier(data);
+            data.RebirthReferenceWave = Math.Max(data.HighestWave, data.CurrentWave);
             data.RebirthUnlocked = false;
             GunArmySave.AddCoins(data, reward);
             data.CoinMultiplier = next;
@@ -229,7 +237,9 @@ namespace GunArmy
             return amount >= long.MaxValue ? long.MaxValue : (long)amount;
         }
 
-        public static int QualityExperience(WeaponQuality quality) => GunArmyEconomy.PowerFactor(quality);
+        static readonly int[] DuplicateExperience = {1,2,4,7,11,16,24};
+        public static int QualityExperience(WeaponQuality quality) =>
+            (uint)quality < DuplicateExperience.Length ? DuplicateExperience[(int)quality] : 1;
         public static float QualityMultiplier(WeaponQuality quality) => GunArmyEconomy.PowerFactor(quality);
         public static long QualityPriceMultiplier(WeaponQuality quality) => GunArmyEconomy.PriceFactor(quality);
 
@@ -302,7 +312,8 @@ namespace GunArmy
         }
 
         public static float DamageFactor(int level, WeaponQuality quality) =>
-            Mathf.Pow(2f, Mathf.Max(0, level - 1)) * QualityMultiplier(quality);
+            (level <= 5 ? Mathf.Pow(2f, Mathf.Max(0, level - 1)) : 16f * Mathf.Pow(1.2f, level - 5))
+            * QualityMultiplier(quality);
 
         public static float GetDps(WeaponData weapon, WeaponProgressData progress)
         {

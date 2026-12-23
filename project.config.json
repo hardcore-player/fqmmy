@@ -1,23 +1,23 @@
 {
-  "appid": "ttba28cc952451cd4507",
-  "projectname": "GunArmy",
-  "unity": {
-    "build": {
-      "webgl": "D:\\projects\\策划案\\策划\\枪械军队\\GunArmy.zip\\GunArmy\\Builds\\Douyin\\webgl_package-20261118_092448.zip",
-      "native": {
-        "il2cpp": "",
-        "apk": "",
-        "fullApk": ""
-      },
-      "instantGame": ""
+    "appid": "ttba28cc952451cd4507",
+    "projectname": "GunArmy",
+    "unity": {
+        "build": {
+            "webgl": "D:\\projects\\策划案\\策划\\枪械军队\\GunArmy.zip\\GunArmy\\Builds\\Douyin\\webgl_package-20261118_092448.zip",
+            "native": {
+                "il2cpp": "",
+                "apk": "",
+                "fullApk": ""
+            },
+            "instantGame": ""
+        },
+        "publishType": "2",
+        "starkSdkVersion": "Without StarkSDK",
+        "unityToolsVersion": "",
+        "unityEngineVersion": "2022.3.62t14",
+        "arch": ""
     },
-    "publishType": "2",
-    "starkSdkVersion": "Without StarkSDK",
-    "unityToolsVersion": "",
-    "unityEngineVersion": "2022.3.62t14",
-    "arch": ""
-  },
-  "setting": {
-    "urlCheck": true
-  }
+    "setting": {
+        "urlCheck": true
+    }
 }

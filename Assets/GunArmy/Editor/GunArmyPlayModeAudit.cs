@@ -287,8 +287,8 @@ namespace GunArmy.Editor
                     $"品质概率合计={qualityChanceTotal:P1}，历史最高关影响品质={growth}");
                 Add(results, "七档稀有度售价与经验", GunArmyProgression.QualityPriceMultiplier(WeaponQuality.Ultimate) == 5000000L &&
                     GunArmyProgression.QualityMultiplier(WeaponQuality.Ultimate) == 1000f &&
-                    GunArmyProgression.QualityExperience(WeaponQuality.Ultimate) == 1000,
-                    "终级稀有度售价x5000000、伤害x1000、重复经验+1000");
+                    GunArmyProgression.QualityExperience(WeaponQuality.Ultimate) == 24,
+                    "终级稀有度售价x5000000、伤害x1000、重复经验+24");
                 Add(results, "离线规则", GunArmyProgression.OfflineIntervalMinutes == 10 &&
                     game.SaveData.PendingOfflineReward == game.PendingOfflineReward,
                     $"间隔={GunArmyProgression.OfflineIntervalMinutes}分钟，待领取={game.PendingOfflineReward}");
@@ -742,8 +742,8 @@ namespace GunArmy.Editor
                 Math.Abs(price200 - 224000000000d) / 224000000000d < 0.000001d;
             var healthValid = GunArmyLevelDesign.EnemyHealth(1, GunArmyEnemyBalanceClass.Normal) == 3 &&
                 GunArmyLevelDesign.EnemyHealth(1, GunArmyEnemyBalanceClass.Weight) == 9 &&
-                GunArmyLevelDesign.EnemyHealth(120, GunArmyEnemyBalanceClass.Normal) == 155000 &&
-                GunArmyLevelDesign.EnemyHealth(120, GunArmyEnemyBalanceClass.Weight) == 465000 &&
+                GunArmyLevelDesign.EnemyHealth(120, GunArmyEnemyBalanceClass.Normal) == 130000 &&
+                GunArmyLevelDesign.EnemyHealth(120, GunArmyEnemyBalanceClass.Weight) == 390000 &&
                 GunArmyLevelDesign.EnemyHealth(20, GunArmyEnemyBalanceClass.Boss1) == 11285 &&
                 GunArmyLevelDesign.EnemyHealth(40, GunArmyEnemyBalanceClass.Boss2) == 44400 &&
                 GunArmyLevelDesign.EnemyHealth(2, GunArmyEnemyBalanceClass.Boss1) == 31 &&

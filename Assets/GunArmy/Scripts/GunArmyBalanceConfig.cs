@@ -163,10 +163,10 @@ namespace GunArmy
         // V2 wave anchors. Never depend on the current team or ad history.
         private static readonly (int Wave, int Hp)[] HealthAnchors =
         {
-            (1, 3), (2, 4), (3, 6), (4, 6), (5, 11), (7, 19), (8, 35),
-            (10, 88), (12, 98), (15, 147), (20, 305), (25, 470), (30, 700),
-            (40, 1200), (50, 1650), (60, 3200), (80, 11500), (100, 43000),
-            (120, 155000), (150, 1200000), (180, 9500000), (200, 40000000)
+            (1, 3), (2, 4), (3, 6), (4, 6), (5, 11), (7, 16), (8, 25), (9, 46),
+            (10, 95), (12, 115), (15, 150), (20, 305), (25, 380), (30, 550),
+            (40, 900), (50, 1400), (60, 2400), (80, 7800), (100, 32000),
+            (120, 130000), (150, 1200000), (180, 9500000), (200, 40000000)
         };
 
         private static double NormalHealth(int wave)
@@ -270,10 +270,14 @@ namespace GunArmy
         [Header("Progression")]
         [Range(0f, 0.5f)] public float EnemyHealthPerWave = 0.1f;
 
+        private static GunArmyBalanceConfig runtimeDefault;
+
         public static GunArmyBalanceConfig LoadOrCreateRuntimeDefault()
         {
             var config = Resources.Load<GunArmyBalanceConfig>("GunArmyBalanceConfig");
-            return config != null ? config : CreateInstance<GunArmyBalanceConfig>();
+            if (config != null) return config;
+            if (!runtimeDefault) runtimeDefault = CreateInstance<GunArmyBalanceConfig>();
+            return runtimeDefault;
         }
 
         private void OnValidate()
