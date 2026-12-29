@@ -16,57 +16,51 @@ namespace GunArmy
             if (!ok) throw new InvalidOperationException(msg);
         }
 
-        public static string Compare(string path)
+        // Export normalized chances for each possible acquisition history.
+        public static string ExportOdds(string path)
         {
-            int corrected = 0, rows = 0;
-            foreach (var line in File.ReadAllLines(path).Skip(1))
+            using var file=new StreamWriter(path,false,new System.Text.UTF8Encoding(true));
+            file.WriteLine("资产档,已获形态位图,普通%,闪光%,闪电%,宇宙%,神秘%,传说%,究极%");
+            for(int band=0;band<4;band++)
+            for(int mask=0;mask<128;mask++)
             {
-                var c = line.Split(',');
-                var d = new GunArmySaveData { HighestWave=int.Parse(c[0]), RebirthCount=int.Parse(c[1]) };
-                var p = new WeaponProgressData { Level=int.Parse(c[2]), Unlocked=c[3]!="无" };
-                for (int i=0;i<7;i++)
-                    if (c[3].Split('/').Contains(GunArmyProgression.QualityName((WeaponQuality)i)))
-                        p.AcquiredQualities |= 1<<i;
-                bool different=false;
-                for (int i=0;i<7;i++)
-                {
-                    var q=(WeaponQuality)i;
-                    double expected=double.Parse(c[4+i],CultureInfo.InvariantCulture);
-                    double chance=GunArmyEconomy.QualityChance(d,p,q);
-                    if (Math.Abs(chance*100-expected)<=0.000000051) continue;
-                    different=true;
-                    Require(!p.Unlocked && p.Level>1 &&
-                        chance==GunArmyEconomy.QualityChance(d,new WeaponProgressData(),q),"model "+line);
-                }
-                rows++;
-                if (different) corrected++;
+                var d=new GunArmySaveData {Coins=new long[]{0,102,306,765}[band]};
+                var p=new WeaponProgressData {AcquiredQualities=mask,Unlocked=mask!=0};
+                file.WriteLine($"{(char)('A'+band)},{mask},"+string.Join(",",Enumerable.Range(0,7)
+                    .Select(i=>(100*GunArmyEconomy.QualityChance(d,p,(WeaponQuality)i)).ToString("F8",CultureInfo.InvariantCulture))));
             }
-            return $"rows={rows}, unowned level corrections={corrected}";
+            return "512 probability rows";
         }
 
         public static string Check()
         {
-            double[] basis={100,9,1,.12,.015,.0018,.0002};
+            double[,] basis={
+                {90,8.5,1.2,.25,.045,.0045,.0005},
+                {84,12,3,.8,.17,.027,.003},
+                {76,16,6,1.6,.35,.045,.005},
+                {68,19,9,3.2,.7,.09,.01}
+            };
             int[] xp={1,2,4,7,11,16,24};
             int[] power={1,2,5,15,50,150,1000};
             foreach(int level in new[]{1,4,5,6,10,30})
                 Require(Math.Abs(GunArmyProgression.DamageFactor(level,WeaponQuality.Normal) /
                     (Math.Pow(2,Math.Min(4,level-1))*Math.Pow(1.2,Math.Max(0,level-5))) - 1) < 0.00001, "growth "+level);
-            string[] names={"普通","闪亮","电能","宇宙","神秘","传说","究极"};
+            string[] names={"普通","闪光","闪电","宇宙","神秘","传说","究极"};
             int distributions=0;
-            foreach(int stage in new[]{1,30,200})
-            foreach(int rebirth in new[]{0,3})
+            for(int band=0;band<4;band++)
             foreach(int level in new[]{1,12,40})
             for(int mask=0;mask<128;mask++)
             {
-                var d=new GunArmySaveData { HighestWave=stage, RebirthCount=rebirth };
+                var d=new GunArmySaveData { CurrentWave=1, Coins=new long[]{0,102,306,765}[band] };
+                Require(GunArmyEconomy.AssetBand(d)==band,"asset band");
                 var p=new WeaponProgressData { AcquiredQualities=mask, Unlocked=mask!=0, Level=level };
-                double f=Math.Min(3,1+(stage-1)/100d+rebirth*.06+(mask==0?0:level-1)*.02);
-                double previous=1, sum=0;
+                double previous=1, sum=0, expectedWeight=basis[band,0];
                 for(int i=0;i<7;i++)
                 {
                     var q=(WeaponQuality)i;
-                    double expected=basis[i]*Math.Pow(f,.6*i)*(i>0 && (mask&(1<<(i-1)))==0?.4:1);
+                    if(i>0) expectedWeight=Math.Min(expectedWeight*.99,
+                        basis[band,i]*((mask&(1<<(i-1)))==0?.4:1));
+                    double expected=expectedWeight;
                     Require(Math.Abs(GunArmyEconomy.Weight(d,p,i)-expected)<1e-11,"weight");
                     double chance=GunArmyEconomy.QualityChance(d,p,q);
                     Require(chance>0 && chance<previous,"order");

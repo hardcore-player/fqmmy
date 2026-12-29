@@ -257,12 +257,20 @@ namespace GunArmy
             }
         }
 
+        // Only the active form can be equipped. The bit mask is acquisition history.
+        public static bool WillMutate(WeaponProgressData owned, WeaponQuality offer) =>
+            owned != null && owned.Unlocked && offer > owned.Quality;
+
+        public static string FormDescription(WeaponQuality quality) =>
+            quality == WeaponQuality.Normal ? "形态：普通" :
+            $"变异形态：{QualityName(quality)}　变异阶段：{"一二三四五六"[(int)quality - 1]}次变异";
+
         public static string QualityName(WeaponQuality quality)
         {
             switch (quality)
             {
-                case WeaponQuality.Shiny: return "闪亮";
-                case WeaponQuality.Electric: return "电能";
+                case WeaponQuality.Shiny: return "闪光";
+                case WeaponQuality.Electric: return "闪电";
                 case WeaponQuality.Cosmic: return "宇宙";
                 case WeaponQuality.Mystic: return "神秘";
                 case WeaponQuality.Legendary: return "传说";
@@ -366,29 +374,62 @@ namespace GunArmy
             return count;
         }
 
-        // Acquiring a lower duplicate grants its own experience without downgrading a deployed weapon.
-        public static void Acquire(GunArmySaveData data, WeaponProgressData progress, WeaponQuality quality)
+        public static void SortByPower(GunArmySaveData data, List<GunArmyTurretPlacementData> slots)
         {
-            ApplyDuplicate(progress, quality);
+            float Power(WeaponType type) => GetDps(WeaponCatalog.Get(type),
+                data.WeaponCollection.Find(p => p.Type == type));
+            slots.Sort((left, right) =>
+            {
+                int rank = Power(right.Type).CompareTo(Power(left.Type));
+                return rank != 0 ? rank : left.Type.CompareTo(right.Type);
+            });
+        }
+
+        // Acquiring a lower duplicate grants its own experience without downgrading a deployed weapon.
+        public static void Acquire(GunArmySaveData data, WeaponProgressData progress, WeaponQuality quality, int offerLevel = 1)
+        {
+            // SlotIndex is the weapon's catalog slot, not its left-to-right combat position.
+            // Freeze the old layout before DPS changes. The explicit strongest action reranks it.
+            if (!data.KeepDeployedOrder && WillMutate(progress, quality) &&
+                data.Turrets.Exists(t => t != null && t.Type == progress.Type))
+            {
+                SortByPower(data, data.Turrets);
+                data.KeepDeployedOrder = true;
+            }
+            ApplyDuplicate(progress, quality, offerLevel);
             foreach (var placement in data.Turrets)
                 if (placement != null && placement.Type == progress.Type)
                     placement.Quality = progress.Quality;
         }
 
-        public static void ApplyDuplicate(WeaponProgressData progress, WeaponQuality quality)
+        // The card projects the very same level floor and XP as settlement, on a copy.
+        public static WeaponProgressData PreviewOffer(WeaponProgressData owned, WeaponQuality quality, int level)
         {
+            var result = new WeaponProgressData
+            {
+                Type = owned.Type, Unlocked = owned.Unlocked, Quality = owned.Quality,
+                Level = owned.Level, Experience = owned.Experience, AcquiredQualities = owned.AcquiredQualities
+            };
+            ApplyDuplicate(result, quality, level);
+            return result;
+        }
+
+        public static void ApplyDuplicate(WeaponProgressData progress, WeaponQuality quality, int offerLevel = 1)
+        {
+            int floor = Mathf.Clamp(offerLevel, 1, 16);
             if (progress.Unlocked) progress.AcquiredQualities |= 1 << (int)progress.Quality;
             progress.AcquiredQualities |= 1 << (int)quality;
             if (!progress.Unlocked)
             {
                 progress.Unlocked = true;
-                progress.Level = 1;
+                progress.Level = floor;
                 progress.Experience = 0;
                 progress.Quality = quality;
                 return;
             }
+            progress.Level = Math.Max(progress.Level, floor);
             progress.Experience += QualityExperience(quality);
-            if (quality > progress.Quality) progress.Quality = quality;
+            if (WillMutate(progress, quality)) progress.Quality = quality;
             while (progress.Experience >= ExperienceForNextLevel(progress.Level))
             {
                 progress.Experience -= ExperienceForNextLevel(progress.Level);

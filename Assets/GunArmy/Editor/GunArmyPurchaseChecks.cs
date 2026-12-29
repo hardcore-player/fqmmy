@@ -118,6 +118,34 @@ namespace GunArmy
             Require(item.Unlocked && item.Level==1 && item.Experience==0 && d.Coins==0 &&
                 !d.HasPendingChestOffer,"mirror persisted exactly once");
             Require(wins==110 && failures==4,"completion count");
+            d=Quote(0);
+            d.PendingChestOfferLevel=12;
+            Start();
+            d.PendingChestOfferLevel=13;
+            callback(true);
+            Require(d.HasPendingChestOffer && d.Coins==0 && wins==110 && failures==5,"expired level");
+            foreach(bool useAd in new[]{false,true})
+            foreach(int initial in new[]{5,15})
+            {
+                var wallet=Quote(useAd?0:240);
+                var owned=wallet.WeaponCollection.Single(p=>p.Unlocked);
+                owned.Level=initial;
+                owned.Quality=WeaponQuality.Cosmic;
+                owned.Experience=3;
+                wallet.PendingChestOfferLevel=12;
+                wallet.CurrentWave=wallet.HighestWave=170;
+                wallet=GunArmySave.Deserialize(GunArmySave.Serialize(wallet));
+                wallet.CurrentWave=171;
+                Require(!GunArmyEconomy.OpenOffer(wallet,false,out _,out _) &&
+                    wallet.PendingChestOfferLevel==12 && wallet.PendingChestOfferPrice==240,"cross-wave lock");
+                if(useAd) tx.Simulate(wallet,cb=>{cb(true);cb(true);},()=>true,(ok,up)=>Require(ok,"ad duplicate"));
+                else Require(tx.Buy(wallet,out _),"cash duplicate");
+                wallet=GunArmySave.Deserialize(GunArmySave.Serialize(wallet));
+                owned=wallet.WeaponCollection.Single(p=>p.Unlocked);
+                Require(owned.Level==Math.Max(initial,12) && owned.Experience==5 &&
+                    owned.Quality==WeaponQuality.Cosmic && wallet.Turrets.Single().Quality==owned.Quality &&
+                    wallet.Coins==0 && !wallet.HasPendingChestOffer,"preserved XP and level");
+            }
             var state = UnityEngine.Random.state;
             try
             {

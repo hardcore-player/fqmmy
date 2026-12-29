@@ -21,17 +21,28 @@ namespace GunArmy
                 Settle(data, data.PendingChestOfferPrice, out leveled);
         }
 
-        private static bool Settle(GunArmySaveData data, long debit, out bool leveled)
+        public string Receipt { get; private set; }
+
+        private bool Settle(GunArmySaveData data, long debit, out bool leveled)
         {
             leveled = false;
             var progress = GunArmyProgression.FindOrCreate(data.WeaponCollection, data.PendingChestOfferType);
             int previous = Math.Max(1,progress.Level);
             if (!GunArmySave.TrySpendCoins(data,debit)) return false;
-            GunArmyProgression.Acquire(data,progress,data.PendingChestOfferQuality);
+            var quality = data.PendingChestOfferQuality;
+            var form = GunArmyProgression.QualityName(quality);
+            var name = WeaponCatalog.Get(progress.Type).DisplayName;
+            bool mutation = GunArmyProgression.WillMutate(progress, quality);
+            bool owned = progress.Unlocked;
+            GunArmyProgression.Acquire(data, progress, quality, data.PendingChestOfferLevel);
+            Receipt = mutation ? $"变异成功！{name} · {form}" :
+                owned ? $"{name}  经验 +{GunArmyProgression.QualityExperience(quality)}" :
+                $"获得{form}{name}";
             leveled = progress.Level > previous;
             GunArmyEconomy.AfterPurchase(data);
             data.HasPendingChestOffer = false;
             data.PendingChestOfferPrice = 0;
+            data.PendingChestOfferLevel = 1;
             data.PendingChestOfferType = WeaponType.Pistol;
             data.PendingChestOfferQuality = WeaponQuality.Normal;
             return true;
@@ -56,6 +67,7 @@ namespace GunArmy
             var type = data.PendingChestOfferType;
             var quality = data.PendingChestOfferQuality;
             long price = data.PendingChestOfferPrice;
+            int level = data.PendingChestOfferLevel;
             var token = active = new object();
             void Complete(bool watched)
             {
@@ -65,6 +77,7 @@ namespace GunArmy
                 // Kills can cover the gap while the video plays. Honor the original quote once.
                 bool bought = watched && stillOpen() && Valid(data) && data.PendingChestOfferType == type &&
                     data.PendingChestOfferQuality == quality && data.PendingChestOfferPrice == price &&
+                    data.PendingChestOfferLevel == level &&
                     Settle(data,Math.Min(data.Coins,price),out leveled);
                 finished(bought,leveled);
             }

@@ -818,13 +818,16 @@ namespace GunArmy
             return true;
         }
 
+        private static float EquippedDps(WeaponProgressData item) =>
+            GunArmyProgression.GetDps(WeaponCatalog.Get(item.Type),item);
+
+        private IOrderedEnumerable<WeaponProgressData> RankedOwnedWeapons() =>
+            SaveData.WeaponCollection.Where(p=>p!=null && p.Unlocked)
+                .OrderByDescending(EquippedDps).ThenBy(p=>p.Type);
+
         public void EquipStrongestWeapons()
         {
-            var strongest = SaveData.WeaponCollection
-                .Where(progress => progress != null && progress.Unlocked)
-                .OrderByDescending(progress => GunArmyProgression.GetDps(WeaponCatalog.Get(progress.Type), progress))
-                .ThenBy(progress => progress.Type)
-                .Take(DefenseSegmentCount)
+            var strongest = RankedOwnedWeapons().Take(DefenseSegmentCount)
                 .Select(progress => new GunArmyTurretPlacementData
                 {
                     SlotIndex = WeaponCatalog.GetFixedSlotIndex(progress.Type),
@@ -832,6 +835,7 @@ namespace GunArmy
                     Quality = progress.Quality
                 }).ToList();
             SaveData.Turrets = strongest;
+            SaveData.KeepDeployedOrder = false;
             RebuildDeployedTurrets();
             GunArmySave.Save(SaveData);
             SyncNetworkProfile();
@@ -941,15 +945,8 @@ namespace GunArmy
             if (SaveData == null || SaveData.Turrets == null) return;
 
             var rankedTurrets = new List<GunArmyTurretPlacementData>(SaveData.Turrets);
-            rankedTurrets.Sort((left, right) =>
-            {
-                var leftDps = GunArmyProgression.GetDps(WeaponCatalog.Get(left.Type),
-                    GunArmyProgression.FindOrCreate(SaveData.WeaponCollection, left.Type));
-                var rightDps = GunArmyProgression.GetDps(WeaponCatalog.Get(right.Type),
-                    GunArmyProgression.FindOrCreate(SaveData.WeaponCollection, right.Type));
-                var dpsOrder = rightDps.CompareTo(leftDps);
-                return dpsOrder != 0 ? dpsOrder : left.Type.CompareTo(right.Type);
-            });
+            if (!SaveData.KeepDeployedOrder)
+                GunArmyProgression.SortByPower(SaveData, rankedTurrets);
 
             var count = Mathf.Min(DefenseSegmentCount, rankedTurrets.Count);
             for (var index = 0; index < count; index++)
@@ -1884,23 +1881,64 @@ namespace GunArmy
         }
 
         private bool MatchesOpenOffer() => chestOpen && !chestOfferRequiresReveal &&
+            (gameUI==null || !gameUI.IsEquipOfferOpen) &&
             SaveData != null && SaveData.HasPendingChestOffer &&
             SaveData.PendingChestOfferType == chestOffer.Type && SaveData.PendingChestOfferQuality == chestOfferQuality;
 
         public void BuyChestOffer()
         {
             if (!MatchesOpenOffer()) return;
-            bool duplicate = AlreadyOwnedChestItem();
-            if (purchase.Buy(SaveData, out bool leveled)) FinishChestPurchase(leveled, duplicate);
+            if (purchase.Buy(SaveData, out bool leveled)) FinishChestPurchase(leveled);
         }
 
-        private bool AlreadyOwnedChestItem() =>
-            SaveData.WeaponCollection.Exists(p => p.Type == chestOffer.Type && p.Unlocked);
+        // Evaluate the item after settlement, including duplicate XP and inherited quality.
+        private bool TryGetPurchasedUpgrade(WeaponType type, out WeaponProgressData incoming,
+            out WeaponProgressData outgoing)
+        {
+            incoming=outgoing=null;
+            if (SaveData?.Turrets==null || IsWeaponEquipped(type)) return false;
+            var ranked=RankedOwnedWeapons().ToList();
+            incoming=ranked.Take(DefenseSegmentCount).FirstOrDefault(p=>p.Type==type);
+            if (incoming==null) return false;
+            if (SaveData.Turrets.Count<DefenseSegmentCount) return true;
+            outgoing=ranked.LastOrDefault(p=>IsWeaponEquipped(p.Type));
+            return outgoing!=null && EquippedDps(incoming)>EquippedDps(outgoing);
+        }
 
-        private void FinishChestPurchase(bool leveled, bool duplicate)
+        private void OfferPurchasedReplacement(WeaponType type)
+        {
+            if (!gameUI || !TryGetPurchasedUpgrade(type,out var next,out var old)) return;
+            if (old==null) gameUI.ShowFreeEquipOffer(type);
+            else gameUI.ShowEquipOffer(type,old.Type,EquippedDps(old),EquippedDps(next));
+        }
+
+        // Recheck the exact displayed pair. A stale prompt must never replace a different slot.
+        private bool ApplyPurchasedUpgrade(WeaponType type, WeaponType? expectedOld)
+        {
+            if (!TryGetPurchasedUpgrade(type,out var next,out var old) || old?.Type!=expectedOld)
+                return false;
+            var slot=old==null ? new GunArmyTurretPlacementData() :
+                SaveData.Turrets.First(t=>t!=null && t.Type==old.Type);
+            slot.Type=next.Type;
+            slot.SlotIndex=WeaponCatalog.GetFixedSlotIndex(next.Type);
+            slot.Quality=next.Quality;
+            if (old==null) SaveData.Turrets.Add(slot);
+            return true;
+        }
+
+        public void EquipPurchasedWeapon(WeaponType type, WeaponType? expectedOld)
+        {
+            if (!ApplyPurchasedUpgrade(type,expectedOld)) return;
+            RebuildDeployedTurrets();
+            GunArmySave.Save(SaveData);
+            SyncNetworkProfile();
+            Feedback?.Play(GunArmySound.Click);
+            gameUI?.RefreshState();
+        }
+
+        private void FinishChestPurchase(bool leveled)
         {
             var purchased = chestOffer;
-            var purchasedQuality = chestOfferQuality;
             // The purchase consumed the old quote. Persist its reward and the next quote together.
             chestOfferRequiresReveal = GunArmyEconomy.OpenOffer(SaveData, false, out chestOffer, out chestOfferQuality);
             placingTurret = false;
@@ -1912,20 +1950,20 @@ namespace GunArmy
             RefreshPauseState();
             gameUI.PlayNextChestRoll();
             gameUI.RefreshState();
-            gameUI.ShowArtifactReceipt(purchased, purchasedQuality, duplicate);
+            gameUI.ShowArtifactReceipt(purchase.Receipt);
+            OfferPurchasedReplacement(purchased.Type);
         }
 
         public void WatchAdToMakeUpChestDifference()
         {
             if (purchase.Pending || !CanMakeUpChestDifference || !MatchesOpenOffer()) return;
             var data = SaveData;
-            bool duplicate = AlreadyOwnedChestItem();
             purchase.Request(data,
                 () => this && isActiveAndEnabled && SaveData == data && MatchesOpenOffer(),
                 (bought,leveled) =>
                 {
                     if (!this) return;
-                    if (bought) FinishChestPurchase(leveled, duplicate);
+                    if (bought) FinishChestPurchase(leveled);
                     else if (gameUI != null)
                     {
                         gameUI.RefreshState();
@@ -1937,7 +1975,8 @@ namespace GunArmy
 
         public void SkipChestOffer()
         {
-            if (!chestOpen || chestOfferRequiresReveal || SaveData == null || purchase.Pending) return;
+            if (!chestOpen || chestOfferRequiresReveal || SaveData == null || purchase.Pending ||
+                (gameUI!=null && gameUI.IsEquipOfferOpen)) return;
             GunArmyEconomy.OpenOffer(SaveData, true, out chestOffer, out chestOfferQuality);
             chestOfferRequiresReveal = true;
             GunArmySave.Save(SaveData);
@@ -1963,7 +2002,8 @@ namespace GunArmy
 
         public void ConfirmTurretPlacement()
         {
-            if (!placingTurret || placementPreviewSlot < 0 || IsSlotOccupied(placementPreviewSlot))
+            if (!placingTurret || placementPreviewSlot < 0 || IsSlotOccupied(placementPreviewSlot) ||
+                IsWeaponEquipped(pendingTurretWeapon.Type))
             {
                 Feedback.Play(GunArmySound.Click);
                 gameUI?.RefreshState();
@@ -2238,4 +2278,6 @@ namespace GunArmy
         }
     }
 }
+
+
 

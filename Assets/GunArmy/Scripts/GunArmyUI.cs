@@ -150,7 +150,7 @@ namespace GunArmy
         }
     }
 
-    public sealed class GunArmyUI : MonoBehaviour
+    public sealed partial class GunArmyUI : MonoBehaviour
     {
         private const float UpdatedDesignWidth = 720f;
         private const float UpdatedDesignHeight = 1400f;
@@ -190,7 +190,7 @@ namespace GunArmy
         private Font font;
         private RectTransform deferredUiRoot;
         public bool IsRebirthPreviewOpen => IsModalVisible(rebirthPanel);
-        public bool HasBlockingInterface => IsModalVisible(mainPanel) ||
+        public bool HasBlockingInterface => IsModalVisible(equipOfferPanel) || IsModalVisible(mainPanel) ||
             IsModalVisible(characterPanel) ||
             IsModalVisible(collectionPanel) ||
             IsModalVisible(weaponDetailPanel) ||
@@ -281,7 +281,7 @@ namespace GunArmy
         private Image weaponDetailReferenceIcon;
         private Image weaponDetailExperienceFill;
         private Text weaponDetailTrait;
-        private Text weaponDetailQuality;
+        private Text weaponDetailQuality, weaponDetailForm;
         private Text weaponDetailLevel;
         private Text weaponDetailDamage;
         private Text weaponDetailExperienceText;
@@ -1028,7 +1028,7 @@ namespace GunArmy
         private void BuildWeaponDetail(RectTransform parent)
         {
             weaponDetailPanel = CreateImage("Weapon Detail Panel", parent, Vector2.zero, Vector2.one,
-                Vector2.zero, Vector2.zero, new Color32(55,25,44,255)).gameObject;
+                Vector2.zero, Vector2.zero, new Color32(15,10,22,64)).gameObject;
             var dismiss = CreateButton("Close Weapon Detail Blank", (RectTransform)weaponDetailPanel.transform,
                 Vector2.zero, Vector2.one, string.Empty, 1, Color.clear);
             SetTransparentHitArea(dismiss);
@@ -1037,6 +1037,7 @@ namespace GunArmy
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero, Color.white);
             var art = panel.GetComponent<Image>();
             art.sprite = Resources.Load<Sprite>("GunArmyArt/DetailScroll");
+            panel.gameObject.AddComponent<GunArmyEquipScroll>().UseDetailOutline();
             art.raycastTarget = true;
             var fit = panel.gameObject.AddComponent<AspectRatioFitter>();
             fit.aspectRatio = art.sprite.rect.width / art.sprite.rect.height;
@@ -1075,6 +1076,7 @@ namespace GunArmy
             weaponDetailReferenceIcon.preserveAspect = true;
             weaponDetailReferenceIcon.raycastTarget = false;
             weaponDetailQuality = Label("Quality","",446,740,122,52,25,ivory);
+            weaponDetailForm = Label("Form","",543,1220,720,54,24,ink);
             weaponDetailLevel = Label("Level","",623,740,156,52,25,ivory);
             Text Stat(string key, string title, float x, float y)
             {
@@ -1108,11 +1110,15 @@ namespace GunArmy
             var weapon = WeaponCatalog.All[weaponIndex];
             var progress = GunArmyProgression.FindOrCreate(game.SaveData.WeaponCollection, weapon.Type);
             var level = progress.Unlocked ? Mathf.Max(1, progress.Level) : 1;
-            var equipped = game.SaveData.Turrets.Find(item => item.Type == weapon.Type);
-            var quality = equipped != null ? equipped.Quality : progress.Quality;
+            var quality = progress.Quality;
             var multiplier = GunArmyProgression.DamageFactor(level, quality);
             weaponDetailTitle.text = weapon.DisplayName;
             weaponDetailQuality.text = GunArmyProgression.QualityName(quality);
+            if (!weaponDetailForm)
+                weaponDetailForm = CreateText("Weapon Detail Form", weaponDetailQuality.transform.parent,
+                    new Vector2(.17f,.139f), new Vector2(.83f,.176f), Vector2.zero, Vector2.zero, "",
+                    24, TextAnchor.MiddleCenter, FontStyle.Bold, new Color32(50,26,42,255));
+            weaponDetailForm.text = GunArmyProgression.FormDescription(quality);
             weaponDetailLevel.text = "等级 " + level;
             for (var index = 0; index < weaponDetailStars.Length; index++)
             {
@@ -2422,15 +2428,13 @@ namespace GunArmy
             chestCardFrame = cardArt.GetComponent<Image>();
             chestCardFrame.preserveAspect = true;
             chestCardFrame.raycastTarget = true;
-            chestNameText = CreateUpdatedText("Chest Weapon Name", panel, 263f, 329f, 172f, 32f,
-                string.Empty, 26, TextAnchor.MiddleCenter, Color.white);
-            var chestNameOutline = chestNameText.gameObject.AddComponent<Outline>();
-            chestNameOutline.effectColor = new Color32(52, 34, 22, 220);
-            chestNameOutline.effectDistance = new Vector2(1.2f, -1.2f);
-            chestLevelText = CreateUpdatedText("Chest Level", panel, 117f, 277f, 34f, 25f,
+            chestNameText = CreateUpdatedText("Chest Weapon Name", panel, 300f, 321f, 210f, 46f,
+                string.Empty, 34, TextAnchor.MiddleCenter, ChestInkColor);
+            chestLevelText = CreateUpdatedText("Chest Level", panel, 117f, 271f, 36f, 36f,
                 string.Empty, 20, TextAnchor.MiddleCenter, ChestInkColor);
-            chestQualityText = CreateUpdatedText("Chest Quality", panel, 168f, 333f, 84f, 24f,
-                string.Empty, 18, TextAnchor.MiddleCenter, Color.white);
+            chestLevelText.resizeTextMinSize = 10;
+            chestLevelText.alignByGeometry = true;
+            EnsureMutationHeader();
             var experienceTrack = CreateOpenBagImage("Chest Experience Track", panel, 162f, 279f, 425f, 17f, null);
             experienceTrack.GetComponent<Image>().enabled = false;
             chestExperienceFill = CreateImage("Chest Experience Fill", experienceTrack, Vector2.zero, Vector2.up,
@@ -2441,20 +2445,6 @@ namespace GunArmy
                 TextAnchor.MiddleCenter, FontStyle.Bold, Color.white);
             var experienceOutline = chestExperienceText.gameObject.AddComponent<Outline>();
             experienceOutline.effectColor = ChestInkColor;
-
-            // Chest text clarity
-            chestNameText.fontStyle = FontStyle.Normal;
-            chestNameText.fontSize = 28;
-            chestNameText.resizeTextMinSize = 20;
-            chestNameText.resizeTextMaxSize = 28;
-
-            chestNameOutline.effectColor = new Color32(45, 25, 12, 255);
-            chestNameOutline.effectDistance = new Vector2(0.7f, -0.7f);
-
-            chestQualityText.fontStyle = FontStyle.Normal;
-            chestQualityText.fontSize = 20;
-            chestQualityText.resizeTextMinSize = 16;
-            chestQualityText.resizeTextMaxSize = 20;
 
             chestExperienceText.fontStyle = FontStyle.Normal;
             chestExperienceText.fontSize = 22;
@@ -2469,8 +2459,8 @@ namespace GunArmy
                     190f, 28f, 28f, star).GetComponent<Image>();
                 chestStars[i].enabled = false;
             }
-            const float previewScale = 1.5f;
-            var previewCenter = new Vector2(360f / UpdatedDesignWidth, 1f - 511f / UpdatedDesignHeight);
+            const float previewScale = 1.22f;
+            var previewCenter = new Vector2(360f / UpdatedDesignWidth, 1f - 488f / UpdatedDesignHeight);
             var previewHalfSize = new Vector2(210f / UpdatedDesignWidth, 97f / UpdatedDesignHeight) * previewScale;
             var previewMin = previewCenter - previewHalfSize;
             var previewMax = previewCenter + previewHalfSize;
@@ -2509,7 +2499,7 @@ namespace GunArmy
                 299f, 110f, string.Empty, 27, LoadChestSprite("开袋按钮-高110"));
             chestMakeupButton.onClick.AddListener(game.WatchAdToMakeUpChestDifference);
             chestMakeupLabel = chestMakeupButton.GetComponentInChildren<Text>();
-            SetChestPriceLabel(chestMakeupLabel, .22f, .50f);
+            SetChestPriceLabel(chestMakeupLabel, .25f, .50f);
             chestMakeupButton.gameObject.SetActive(false);
 
             chestSkipButton = CreateOpenBagButton("Skip Chest", panel, 385f, 848f, 253f, 110f,
@@ -2993,20 +2983,11 @@ namespace GunArmy
             stageHintUntil = Time.unscaledTime + 2f;
         }
 
-        public void ShowArtifactReceipt(WeaponData weapon, WeaponQuality quality, bool duplicate)
-        {
-            var name = GunArmyProgression.QualityName(quality) + weapon.DisplayName;
-            EnsureChestHints();
-            chestNoteText.text = duplicate
-                ? $"获得{name}，经验 +{GunArmyProgression.QualityExperience(quality)}"
-                : $"已获得{name}，已放入背包";
-        }
-
         public void ShowMakeupCancelled()
         {
             if (!game.IsChestOpen || !chestContent) return;
             EnsureChestHints();
-            chestNoteText.text = "未完成购买，报价已保留";
+            ShowArtifactReceipt("未完成购买，报价已保留");
         }
 
         public void ShowRebirthUnlocked() =>
@@ -3053,6 +3034,7 @@ namespace GunArmy
 
             if (stageHintFrame != null && stageHintFrame.gameObject.activeSelf && Time.unscaledTime >= stageHintUntil)
                 stageHintFrame.gameObject.SetActive(false);
+            UpdateArtifactReceipt();
             if (chestRollActive) UpdateChestRoll();
             else if (chestPanel != null && chestPanel.activeSelf && game.IsChestOpen)
                 RefreshChestActions(game.ChestOfferPrice);
@@ -3246,10 +3228,11 @@ namespace GunArmy
             chestSkipButton.gameObject.SetActive(false);
             chestOfferText.text = string.Empty;
             chestMakeupLabel.text = string.Empty;
-            chestNameText.text = "???";
-            chestNameText.color = Color.white;
-            chestDpsText.text = string.Empty;
             EnsureChestHints();
+            SetOfferTitle("???", null);
+            chestProjectionText.text = chestDiscountText.text = string.Empty;
+            chestQuoteLabel.enabled = false;
+            chestDpsText.text = string.Empty;
             chestBenefitText.text = chestNoteText.text = string.Empty;
             chestLevelText.text = string.Empty;
             chestExperienceText.text = string.Empty;
@@ -3308,6 +3291,7 @@ namespace GunArmy
             chestRollIndex++;
             ShowChestWeaponSilhouette(weapon);
             chestOfferIcon.enabled = false;
+            GunArmyQualityFx.Bind(chestOfferIcon, weapon.Type, WeaponQuality.Normal);
             GunArmyQualityFx.Bind(chestSilhouetteIcon, weapon.Type, WeaponQuality.Normal);
         }
 
@@ -3569,50 +3553,29 @@ namespace GunArmy
             }
         }
 
-        private void EnsureChestHints()
-        {
-            if (chestBenefitText == null)
-                chestBenefitText = CreateUpdatedText("Chest Quality Benefit", chestContent,
-                    110f, 662f, 500f, 32f, string.Empty, 22, TextAnchor.MiddleCenter, ChestInkColor);
-            if (chestNoteText == null)
-                chestNoteText = CreateUpdatedText("Chest Purchase Note", chestContent,
-                    110f, 750f, 500f, 34f, string.Empty, 22, TextAnchor.MiddleCenter, new Color32(125,53,22,255));
-            chestBenefitText.raycastTarget = chestNoteText.raycastTarget = false;
-        }
-
         private void RefreshChest()
         {
             var weapon = game.ChestOffer;
             var quality = game.ChestOfferQuality;
             var price = game.ChestOfferPrice;
-            var progress = GunArmyProgression.FindOrCreate(game.SaveData.WeaponCollection, weapon.Type);
+            var progress = game.SaveData.WeaponCollection.Find(p => p.Type == weapon.Type)
+                ?? new WeaponProgressData { Type = weapon.Type };
             chestOfferIcon.sprite = GunArmyArt.GetWeaponReference(weapon.Type);
             chestOfferIcon.color = Color.white;
             NormalizeWeaponImageVisual(chestOfferIcon, weapon.Type, true);
-            if (progress.Unlocked)
-            {
-                chestOfferIcon.enabled = chestOfferIcon.sprite != null;
-                chestSilhouetteIcon.enabled = false;
-            }
-            else
-            {
-                chestOfferIcon.enabled = false;
-                ShowChestWeaponSilhouette(weapon);
-            }
+            chestOfferIcon.enabled = chestOfferIcon.sprite != null;
+            chestSilhouetteIcon.enabled = false;
             RefreshChestActions(price);
-            GunArmyQualityFx.Bind(chestOfferIcon, weapon.Type, progress.Unlocked ? quality : WeaponQuality.Normal);
-            GunArmyQualityFx.Bind(chestSilhouetteIcon, weapon.Type, progress.Unlocked ? WeaponQuality.Normal : quality);
-            chestNameText.text = weapon.DisplayName;
-            chestNameText.color = GunArmyProgression.RarityColor(weapon.Rarity);
-            var level = progress.Unlocked ? progress.Level : 1;
+            GunArmyQualityFx.Bind(chestOfferIcon, weapon.Type, quality);
+            GunArmyQualityFx.Bind(chestSilhouetteIcon, weapon.Type, WeaponQuality.Normal);
+            EnsureChestHints();
+            SetOfferTitle(weapon.DisplayName, quality);
+            var level = Mathf.Max(progress.Unlocked ? progress.Level : 1, game.SaveData.PendingChestOfferLevel);
             var requiredExperience = GunArmyProgression.ExperienceForNextLevel(level);
             var experience = progress.Unlocked ? progress.Experience : 0;
             chestLevelText.text = level.ToString();
             chestExperienceText.text = $"{experience}/{requiredExperience}";
-            chestQualityText.text = GunArmyProgression.QualityName(quality);
-            EnsureChestHints();
-            chestBenefitText.text = GunArmyEconomy.OfferBenefit(quality);
-            chestNoteText.text = GunArmyEconomy.OfferNote(weapon,quality,price,progress);
+            ShowMutationPreview(weapon, quality, price, progress, level);
             chestExperienceFill.anchorMax = new Vector2(Mathf.Clamp01((float)experience / requiredExperience), 1f);
             var starCount = (int)weapon.Rarity + 1;
             for (var i = 0; i < chestStars.Length; i++)
@@ -3626,7 +3589,7 @@ namespace GunArmy
                     star.rectTransform.anchorMax.y);
             }
             var damageMultiplier = GunArmyProgression.DamageFactor(level, quality);
-            // 只显示当前武器含等级和品质倍率的单座秒伤。
+            // The second row projects the final DPS, including inherited form and XP.
             var weaponDps = weapon.BaseDps * damageMultiplier;
             chestDpsText.text = GunArmyProgression.FormatDps(weaponDps);
         }
@@ -4095,5 +4058,7 @@ namespace GunArmy
         }
     }
 }
+
+
 
 

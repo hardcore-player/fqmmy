@@ -139,7 +139,7 @@ namespace GunArmy
                 GunArmyEconomy.EndStarterDiscount(reborn);
                 reborn=Reload(reborn);
                 Offer(reborn,false,false,shiny,240);
-                Require(GunArmyEconomy.Price(reborn,w,shiny)==240,"rebirth");
+                Require(reborn.PendingChestOfferPrice==240,"rebirth");
                 var missed=At(5);
                 Offer(missed,false,true,electric,3600);
                 Require(missed.TutorialDraws==32,"no catchup");

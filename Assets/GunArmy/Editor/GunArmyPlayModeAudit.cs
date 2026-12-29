@@ -182,10 +182,12 @@ namespace GunArmy.Editor
                 var mountedTurrets = Resources.FindObjectsOfTypeAll<GunArmyTurret>()
                     .Where(item => item != null && item.gameObject.scene.IsValid())
                     .ToArray();
-                var highestDpsTurrets = game.SaveData.Turrets
-                    .OrderByDescending(item => GunArmyProgression.GetDps(WeaponCatalog.Get(item.Type),
-                        GunArmyProgression.FindOrCreate(game.SaveData.WeaponCollection, item.Type)))
-                    .ThenBy(item => (int)item.Type)
+                var deployment = game.SaveData.Turrets.AsEnumerable();
+                if (!game.SaveData.KeepDeployedOrder)
+                    deployment = deployment.OrderByDescending(item => GunArmyProgression.GetDps(
+                        WeaponCatalog.Get(item.Type), GunArmyProgression.FindOrCreate(
+                            game.SaveData.WeaponCollection, item.Type))).ThenBy(item => (int)item.Type);
+                var highestDpsTurrets = deployment
                     .Take(GunArmyGame.DefenseSegmentCount)
                     .ToArray();
                 var mountedByType = mountedTurrets.GroupBy(item => item.Weapon.Type)
@@ -194,8 +196,8 @@ namespace GunArmy.Editor
                     highestDpsTurrets.Select((item, index) =>
                         mountedByType.ContainsKey(item.Type) && game.GetDeployedDefenseSegment(item.Type) == index)
                     .All(item => item);
-                Add(results, "最高秒伤枪械排序", automaticRankingValid,
-                    automaticRankingValid ? "六个防线段按已解锁枪械秒伤从高到低部署" : "部署顺序不符合秒伤排序");
+                Add(results, "法器部署顺序", automaticRankingValid,
+                    automaticRankingValid ? "变异保留原位，一键最强按秒伤排序" : "部署顺序不符");
                 var backgroundCanvas = FindSceneObject(sceneObjects, "Battlefield Background Canvas")?.GetComponent<Canvas>();
                 var mainArtwork = FindSceneObject(sceneObjects, "1105 Updated Main Interface")?.GetComponent<Image>();
                 Add(results, "战场底图位于角色下层", backgroundCanvas != null && mainArtwork != null &&
@@ -1447,11 +1449,10 @@ namespace GunArmy.Editor
                 var priceInsideCard = chestCardFrame != null && offerText != null &&
                     offerText.transform.parent is RectTransform purchaseRect &&
                     purchaseRect.anchorMax.y < chestCardFrame.anchorMin.y;
-                var expectedNameColor = GunArmyProgression.RarityColor(game.ChestOffer.Rarity);
-                var nameUsesRarityColor = chestName != null &&
-                    (new Vector4(chestName.color.r, chestName.color.g, chestName.color.b, chestName.color.a) -
-                     new Vector4(expectedNameColor.r, expectedNameColor.g, expectedNameColor.b, expectedNameColor.a))
-                    .sqrMagnitude < 0.0001f;
+                var formBadge = FindSceneObject(sceneObjects, "Chest Quality")?.GetComponent<Text>();
+                var expectedBadge = game.ChestOfferQuality == WeaponQuality.Normal ? "普通" : "变异";
+                var formLabelValid = chestName != null && chestName.text == game.ChestOffer.DisplayName &&
+                    formBadge != null && formBadge.text == expectedBadge;
                 var paidOffer = game.ChestOfferPrice > 0 &&
                     offerText != null && offerText.text == GunArmyProgression.FormatCoins(game.ChestOfferPrice);
                 var leaveButton = FindSceneObject(sceneObjects, "Skip Chest")?.GetComponent<Button>();
@@ -1473,8 +1474,8 @@ namespace GunArmy.Editor
                     paidOffer ? $"报价价格={game.ChestOfferPrice}金币" : "开箱后的武器价格未正确显示");
                 Add(results, "开箱售价位于卡片内", priceInsideCard,
                     priceInsideCard ? "售价与金币图标已避开卡片下边框" : "售价区域仍接近或越过卡片边框");
-                Add(results, "开箱枪名使用星级颜色", nameUsesRarityColor,
-                    nameUsesRarityColor ? $"{game.ChestOffer.DisplayName} 已应用星级颜色" : "枪械名称颜色与星级不一致");
+                Add(results, "开袋法器与形态标识", formLabelValid,
+                    $"{game.ChestOffer.DisplayName} 应显示{expectedBadge}");
                 Add(results, "基地宝箱无限可用状态", unlimitedVisual,
                     $"旧机会为0时亮态和无限提示={unlimitedVisual}");
                 Add(results, "底图开箱按钮图片热区", nearButtonFeedback,

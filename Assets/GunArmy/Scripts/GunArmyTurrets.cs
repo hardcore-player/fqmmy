@@ -101,13 +101,11 @@ namespace GunArmy
             {
                 return;
             }
-            fireTimer -= Time.deltaTime;
-            if (fireTimer > 0.00001f || fireAnimationRemaining > 0.00001f)
+            if (!AdvanceCooldown(ref fireTimer, Time.deltaTime, FireInterval))
             {
                 return;
             }
 
-            fireTimer = FireInterval;
             var progress = GunArmyProgression.FindOrCreate(saveData.WeaponCollection, placement.Type);
             var multiplier = DamageMultiplier(progress);
             BeginFireAnimation();
@@ -115,6 +113,16 @@ namespace GunArmy
             var direction = (Vector2)target.transform.position - spawnPosition;
             GunArmyBullet.Spawn(spawnPosition, direction.normalized, weapon, multiplier, placement.Quality);
             game.Feedback.PlayWeaponShot(weapon, 0.58f);
+        }
+
+        // Carry frame overshoot across shots, but never queue a burst after a stall.
+        internal static bool AdvanceCooldown(ref float remaining, float elapsed, float interval)
+        {
+            remaining -= elapsed;
+            if (remaining > 0.00001f) return false;
+            remaining += interval;
+            if (remaining <= 0f) remaining = interval;
+            return true;
         }
 
         private Vector2 GetWeaponTopCenterWorldPosition()
@@ -136,13 +144,14 @@ namespace GunArmy
             if (fireAnimationRemaining <= 0f) return;
             fireAnimationRemaining -= deltaTime;
             var elapsed = AttackAnimationDuration - Mathf.Max(0f, fireAnimationRemaining);
-            ShowWeaponFrame(fireAnimationRemaining > 0f ? Mathf.FloorToInt(elapsed / 0.08f) : 0);
+            ShowWeaponFrame(fireAnimationRemaining > 0f ? Mathf.FloorToInt(elapsed / AttackFrameDuration) : 0);
             // Five delivered artefacts have only still art; use a restrained recoil motion.
             fireAnimationRecoil = attackSprites.Length == 0 && fireAnimationRemaining > 0f
                 ? Mathf.Sin(elapsed / AttackAnimationDuration * Mathf.PI) * 0.045f : 0f;
         }
 
-        private float AttackAnimationDuration => Mathf.Max(3, attackSprites.Length) * 0.08f;
+        private float AttackFrameDuration => Mathf.Min(0.08f, FireInterval / Mathf.Max(3, attackSprites.Length));
+        private float AttackAnimationDuration => Mathf.Max(3, attackSprites.Length) * AttackFrameDuration;
 
         private void ShowWeaponFrame(int frameIndex)
         {
